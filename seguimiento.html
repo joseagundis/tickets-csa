@@ -118,6 +118,8 @@ a{color:var(--accent)}
 .ok{color:var(--st-ok);font-size:13.5px;margin:0}
 .interno{font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;color:var(--st-warn);background:color-mix(in srgb,var(--st-warn) 12%,transparent);margin-left:6px}
 .lnk{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;font-size:12.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{cursor:pointer;border:1px solid var(--accent);background:transparent;color:var(--accent);border-radius:99px;padding:6px 12px;font:inherit;font-size:13px}
 .aviso{font-size:12.5px;color:var(--muted);background:var(--accent-soft);border-radius:8px;padding:8px 12px;margin:0}
 </style>
 </head>
@@ -218,7 +220,7 @@ $('#btnActualizar').onclick = async () => {
   try { await cargarLista(true); } finally { b.disabled = false; b.textContent = 'Actualizar'; }
 };
 // ¿Hay algo escrito sin enviar? Entonces el refresco automático no repinta el detalle
-const escribiendo = () => ['#cTitulo', '#cDetalle', '#cEta', '#fObs'].some(s => $(s) && $(s).value) || !!foto || !!(window.hayNotaVoz && hayNotaVoz());
+const escribiendo = () => ['#cTitulo', '#cDetalle', '#cEta', '#fObs', '#aMsj', '#aCel'].some(s => $(s) && $(s).value) || !!foto || !!(window.hayNotaVoz && hayNotaVoz());
 $('#selCuenta').onchange = e => { S.cuenta = e.target.value; guardar('rastreo_cuenta', S.cuenta); S.sel = null; cargarLista(); };
 $('#q').addEventListener('input', pintarLista);
 
@@ -304,7 +306,7 @@ function pintarDetalle(o, ev){
   </section>
   ${S.rol === 'csa' ? '<p class="aviso">Arriba ves el rastreo tal como lo ve el cliente. Los eventos marcados "Solo interno" no los ve.</p>' : ''}
   ${S.rol === 'transportista' ? tarjetaFoto(o) + tarjetaComentario(o) : ''}
-  ${S.rol === 'csa' ? tarjetaComentario(o) : ''}
+  ${S.rol === 'csa' ? tarjetaAviso(o) + tarjetaComentario(o) : ''}
   <section class="panel card"><h3>Documentos</h3>
     <div class="docs">
       ${urlOk(o.pdf) ? `<a class="doc" href="${esc(urlOk(o.pdf))}" target="_blank" rel="noopener"><span class="ic" style="--c:var(--st-doc)">PDF</span><span><div class="dn">Orden de carga</div><div class="dm">${esc(o.folio)}.pdf</div></span></a>` : '<span class="vacio">El PDF de la orden de carga aún no está disponible.</span>'}
@@ -362,6 +364,18 @@ function tarjetaComentario(o){
     <p class="nota" id="cMsg" role="status"></p>
   </div></section>`;
 }
+const AVISOS_RAPIDOS = ['Mándanos tu ubicación, por favor.', 'Sube la foto del ticket de báscula.', '¿A qué hora llegas a destino?', 'Llámanos en cuanto puedas.'];
+function tarjetaAviso(o){
+  return `<section class="panel card"><h3>Avisar al operador</h3>
+  <div class="form">
+    <p class="nota">${o.operador ? `Se abre WhatsApp para <b>${esc(o.operador)}</b>${o.placas ? ' · ' + esc(o.placas) : ''} con el mensaje listo y las ligas para subir ticket y ubicación. Solo falta tocar Enviar.` : 'Esta OCa no tiene operador capturado.'}</p>
+    <div class="chips">${AVISOS_RAPIDOS.map(t => `<button type="button" class="chip" data-rap="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+    <label>Mensaje<textarea data-voz id="aMsj" maxlength="600" placeholder="Ej. Te esperan en destino a las 4 pm"></textarea></label>
+    <label id="aCelL" hidden>Celular del operador (10 dígitos; queda guardado)<input id="aCel" type="tel" inputmode="numeric" maxlength="14" placeholder="33 1234 5678"></label>
+    <button class="btn" id="aEnviar" type="button"${o.operador ? '' : ' disabled'}>Avisar por WhatsApp</button>
+    <p class="nota" id="aRes" role="status"></p>
+  </div></section>`;
+}
 let foto = null, fotoEdad = null, gps = null;
 function pedirGps(){
   return new Promise(res => {
@@ -394,6 +408,30 @@ function conectarAcciones(o){
       if (j.ok) { if (window.limpiarNotaVoz) limpiarNotaVoz('c'); $('#cTitulo').value = ''; $('#cDetalle').value = ''; $('#cEta').value = ''; setTimeout(() => cargarDetalle(o.clave), 800); }
     } catch (e) { $('#cMsg').textContent = 'Sin conexión. Intenta de nuevo.'; }
     finally { cE.disabled = false; }
+  };
+  document.querySelectorAll('[data-rap]').forEach(b => b.onclick = () => {
+    const t = $('#aMsj'); t.value = (t.value.trim() ? t.value.trim() + ' ' : '') + b.dataset.rap; t.focus();
+  });
+  const aE = $('#aEnviar');
+  if (aE) aE.onclick = async () => {
+    const cel = $('#aCelL').hidden ? '' : $('#aCel').value.trim();
+    // La ventana se abre en el clic para que el navegador no la bloquee; luego se le pone la liga de WhatsApp
+    const w = window.open('about:blank', '_blank');
+    aE.disabled = true; $('#aRes').textContent = 'Preparando el mensaje…';
+    try {
+      const j = await api({ accion:'avisoOperador', sesion:S.sesion, clave:o.clave, mensaje:$('#aMsj').value, celular:cel });
+      if (j.ok) {
+        if (w) w.location.href = j.wa; else location.href = j.wa;
+        $('#aRes').innerHTML = `Listo. Si WhatsApp no se abrió, <a href="${esc(j.wa)}" target="_blank" rel="noopener">tócalo aquí</a>.`;
+        $('#aMsj').value = ''; $('#aCel').value = ''; $('#aCelL').hidden = true;
+        setTimeout(() => cargarDetalle(o.clave), 1500);
+      } else {
+        if (w) w.close();
+        if (j.error === 'sincelular' || j.error === 'celular') { $('#aCelL').hidden = false; $('#aCel').focus(); }
+        $('#aRes').textContent = j.mensaje || 'No se pudo preparar el aviso.';
+      }
+    } catch (e) { if (w) w.close(); $('#aRes').textContent = 'Sin conexión. Intenta de nuevo.'; }
+    finally { aE.disabled = false; }
   };
   const fA = $('#fArchivo');
   if (!fA) return;
