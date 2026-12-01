@@ -119,6 +119,9 @@ a{color:var(--accent)}
 .interno{font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;color:var(--st-warn);background:color-mix(in srgb,var(--st-warn) 12%,transparent);margin-left:6px}
 .lnk{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;font-size:12.5px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
+.filtro{margin:8px 0}
+.chip[aria-pressed="true"]{background:var(--accent);color:var(--surface)}
+.datos small{display:block;font-size:12px;color:var(--muted)}
 .chip{cursor:pointer;border:1px solid var(--accent);background:transparent;color:var(--accent);border-radius:99px;padding:6px 12px;font:inherit;font-size:13px}
 .aviso{font-size:12.5px;color:var(--muted);background:var(--accent-soft);border-radius:8px;padding:8px 12px;margin:0}
 </style>
@@ -149,6 +152,7 @@ a{color:var(--accent)}
   <div class="grid">
     <section class="panel list" aria-label="Órdenes de carga">
       <input id="q" type="search" placeholder="Buscar orden de carga, producto, placas o remisión">
+      <div class="chips filtro" id="filtro" role="group" aria-label="Filtrar por etapa"><button type="button" class="chip" data-f="todas" aria-pressed="true">Todas</button><button type="button" class="chip" data-f="activas" aria-pressed="false">Activas</button><button type="button" class="chip" data-f="Entregada" aria-pressed="false">Entregadas</button><button type="button" class="chip" data-f="Cancelada" aria-pressed="false">Canceladas</button></div>
       <div id="ocs"></div>
     </section>
     <div class="right" id="detail"></div>
@@ -220,9 +224,16 @@ $('#btnActualizar').onclick = async () => {
   try { await cargarLista(true); } finally { b.disabled = false; b.textContent = 'Actualizar'; }
 };
 // ¿Hay algo escrito sin enviar? Entonces el refresco automático no repinta el detalle
-const escribiendo = () => ['#cTitulo', '#cDetalle', '#cEta', '#fObs', '#aMsj', '#aCel'].some(s => $(s) && $(s).value) || !!foto || !!(window.hayNotaVoz && hayNotaVoz());
+const escribiendo = () => ['#cTitulo', '#cDetalle', '#cEta', '#fObs', '#aMsj', '#aCel', '#zFecha', '#zCom'].some(s => $(s) && $(s).value) || !!foto || !!(window.hayNotaVoz && hayNotaVoz());
 $('#selCuenta').onchange = e => { S.cuenta = e.target.value; guardar('rastreo_cuenta', S.cuenta); S.sel = null; cargarLista(); };
 $('#q').addEventListener('input', pintarLista);
+let filtroEtapa = 'todas';
+document.querySelectorAll('#filtro [data-f]').forEach(b => b.onclick = () => {
+  filtroEtapa = b.dataset.f;
+  document.querySelectorAll('#filtro [data-f]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  pintarLista();
+});
+const pasaFiltro = o => filtroEtapa === 'todas' ? true : filtroEtapa === 'activas' ? !['Entregada', 'Cancelada'].includes(o.etapa) : o.etapa === filtroEtapa;
 
 function mostrarApp(){
   $('#login').hidden = true; $('#app').hidden = false;
@@ -235,6 +246,7 @@ function mostrarApp(){
 /* ---------- Lista ---------- */
 function resumen(o){
   if (o.etapa === 'Entregada') return ['Entregada', '--st-ok'];
+  if (o.etapa === 'Cancelada') return ['Cancelada', '--st-warn'];
   if (o.llegadaEst && o.etapa === 'En camino') return ['Llega ' + fCorta(o.llegadaEst), '--accent'];
   return [o.etapa, o.etapa === 'Programada' ? '--st-com' : '--st-tran'];
 }
@@ -254,7 +266,7 @@ async function cargarLista(forzar){
 }
 function pintarLista(){
   const q = $('#q').value.trim().toLowerCase();
-  const filas = S.ordenes.filter(o => !q || [o.folio,o.productos,o.placas,o.remision,o.destino].join(' ').toLowerCase().includes(q));
+  const filas = S.ordenes.filter(pasaFiltro).filter(o => !q || [o.folio,o.productos,o.placas,o.remision,o.destino].join(' ').toLowerCase().includes(q));
   $('#ocs').innerHTML = filas.map(o => { const [t,c] = resumen(o); return `<button class="oc" type="button" aria-current="${o.clave===S.sel}" data-c="${esc(o.clave)}">
     <span class="num">${esc(o.folio)}</span><span class="pill" style="--c:var(${c})">${esc(t)}</span>
     <span class="meta">${esc(o.productos)}${S.rol==='csa'&&!S.cuenta?' · '+esc(o.cuenta||'Sin cliente'):''}${o.portal==='No'?' · <b>Cliente no la ve</b>':''}${S.rol==='transportista'?' · '+esc(o.placas):''} · ${esc(fCorta(o.fecha))}${o.pendientes?` · <b style="color:var(--st-warn)">${o.pendientes} por revisar</b>`:''}</span></button>`; }).join('')
@@ -274,6 +286,7 @@ async function cargarDetalle(clave){
 }
 function encabezado(o){
   if (o.etapa === 'Entregada') return ['Entregada ' + (fCorta(o.entrega) || ''), '--st-ok'];
+  if (o.etapa === 'Cancelada') return ['Orden cancelada' + (o.horas.Cancelada ? ' ' + fCorta(o.horas.Cancelada) : ''), '--st-warn'];
   if (o.llegadaEst) return ['Llega ' + rango(o.llegadaEst), '--accent'];
   if (o.etapa === 'En camino') return ['En camino' + (o.salida ? ' desde ' + fCorta(o.salida) : ''), '--accent'];
   if (o.etapa === 'Cargada') return ['Cargada, por salir', '--st-tran'];
@@ -306,7 +319,8 @@ function pintarDetalle(o, ev){
   </section>
   ${S.rol === 'csa' ? '<p class="aviso">Arriba ves el rastreo tal como lo ve el cliente. Los eventos marcados "Solo interno" no los ve.</p>' : ''}
   ${S.rol === 'transportista' ? tarjetaFoto(o) + tarjetaComentario(o) : ''}
-  ${S.rol === 'csa' ? tarjetaAviso(o) + tarjetaComentario(o) : ''}
+  ${tarjetaCiclo(o, ev)}
+  ${S.rol === 'csa' && !['Entregada', 'Cancelada'].includes(o.etapa) ? tarjetaAviso(o) + tarjetaComentario(o) + tarjetaCerrar(o) : S.rol === 'csa' ? tarjetaComentario(o) : ''}
   <section class="panel card"><h3>Documentos</h3>
     <div class="docs">
       ${urlOk(o.pdf) ? `<a class="doc" href="${esc(urlOk(o.pdf))}" target="_blank" rel="noopener"><span class="ic" style="--c:var(--st-doc)">PDF</span><span><div class="dn">Orden de carga</div><div class="dm">${esc(o.folio)}.pdf</div></span></a>` : '<span class="vacio">El PDF de la orden de carga aún no está disponible.</span>'}
@@ -365,6 +379,47 @@ function tarjetaComentario(o){
   </div></section>`;
 }
 const AVISOS_RAPIDOS = ['Mándanos tu ubicación, por favor.', 'Sube la foto del ticket de báscula.', '¿A qué hora llegas a destino?', 'Llámanos en cuanto puedas.'];
+/* ---------- Resumen del ciclo y cierre ---------- */
+const msDe = s => { const p = partes(s); return p ? Date.UTC(p.y, p.mo - 1, p.d, p.h || 0, p.mi) : null; };
+function duracion(a, b){
+  const A = msDe(a), B = msDe(b); if (A == null || B == null || B < A) return '';
+  const min = Math.round((B - A) / 60000), d = Math.floor(min / 1440), h = Math.floor(min % 1440 / 60), m = min % 60;
+  return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
+}
+const netoKg = e => { const m = e && /Neto ([\d.,]+)/.exec(e.detalle || ''); return m ? Number(m[1].replace(/[.,](?=\d{3}\b)/g, '').replace(',', '.')) : null; };
+function tarjetaCiclo(o, ev){
+  const h = o.horas || {}, fin = h.Entregada || h.Cancelada;
+  if (!fin && !h.Cargada) return '';
+  const salida = h['En camino'] || h.Cargada;
+  const filas = [
+    ['Para cargar', duracion(h.Programada, h.Cargada), 'De la orden programada al ticket de carga'],
+    ['En tránsito', duracion(salida, h.Entregada), 'De la salida a la entrega'],
+    ['Ciclo total', duracion(h.Programada, fin), o.etapa === 'Cancelada' ? 'Hasta la cancelación' : 'De programada a entregada']
+  ].filter(f => f[1]);
+  let pesos = '';
+  if (S.rol !== 'cliente') {
+    const ori = netoKg(ev.find(e => e.tipo === 'Ticket' && /origen/.test(e.titulo)));
+    const des = netoKg(ev.find(e => e.tipo === 'Ticket' && /destino/.test(e.titulo)));
+    if (ori && des) {
+      const dif = des - ori, pct = dif / ori * 100;
+      pesos = `<div><dt>Diferencia de peso</dt><dd style="color:var(${Math.abs(pct) > 0.5 ? '--st-warn' : '--st-ok'})">${dif > 0 ? '+' : ''}${(dif / 1000).toFixed(2)} t (${pct.toFixed(2)} %)</dd><small>Carga ${(ori / 1000).toFixed(2)} t · descarga ${(des / 1000).toFixed(2)} t</small></div>`;
+    }
+  }
+  if (!filas.length && !pesos) return '';
+  return `<section class="panel card"><h3>Resumen del ciclo</h3>
+    <dl class="datos">${filas.map(f => `<div><dt>${f[0]}</dt><dd>${esc(f[1])}</dd><small>${f[2]}</small></div>`).join('')}${pesos}</dl></section>`;
+}
+function tarjetaCerrar(o){
+  return `<section class="panel card"><h3>Cerrar orden de carga</h3>
+  <div class="form">
+    <p class="nota">Normalmente se cierra sola con el ticket de destino o la foto de descarga. Úsalo cuando no llegaron, o para cancelarla.</p>
+    <label>Cómo termina<select id="zEtapa"><option value="Entregada">Entregada</option><option value="Cancelada">Cancelada</option></select></label>
+    <label id="zFechaL">Fecha y hora real de entrega<input id="zFecha" type="datetime-local"></label>
+    <label><span id="zComT">Comentario (opcional, lo ve el cliente)</span><textarea data-voz id="zCom" maxlength="500"></textarea></label>
+    <button class="btn sec" id="zCerrar" type="button">Cerrar orden de carga</button>
+    <p class="nota" id="zMsg" role="status"></p>
+  </div></section>`;
+}
 // Lo que pasó con el último aviso; sobrevive a la actualización automática de la pantalla
 let avisoEstado = { clave:'', msg:'', pedirCel:false };
 function tarjetaAviso(o){
@@ -442,6 +497,34 @@ function conectarAcciones(o){
     } catch (e) { if (w) w.close(); $('#aRes').textContent = 'Sin conexión. Intenta de nuevo.'; }
     finally { aE.disabled = false; }
   };
+  const zE = $('#zEtapa');
+  if (zE) {
+    const ajustar = () => {
+      const c = zE.value === 'Cancelada';
+      $('#zFechaL').hidden = c;
+      $('#zComT').textContent = c ? 'Motivo de la cancelación (obligatorio, solo lo ve CSA)' : 'Comentario (opcional, lo ve el cliente)';
+      $('#zCerrar').dataset.ok = ''; $('#zCerrar').textContent = 'Cerrar orden de carga'; $('#zMsg').textContent = '';
+    };
+    zE.onchange = ajustar;
+    $('#zCerrar').onclick = async () => {
+      const b = $('#zCerrar'), etapa = zE.value, com = $('#zCom').value.trim();
+      if (etapa === 'Cancelada' && !com) { $('#zMsg').textContent = 'Escribe el motivo de la cancelación.'; return; }
+      if ($('#zFecha').validity && $('#zFecha').validity.badInput) { $('#zMsg').textContent = 'La fecha de entrega está incompleta.'; return; }
+      if (!b.dataset.ok) { // segundo clic para confirmar: no se puede deshacer desde aquí
+        b.dataset.ok = '1'; b.textContent = etapa === 'Cancelada' ? 'Sí, cancelar ' + o.folio : 'Sí, marcar ' + o.folio + ' como entregada';
+        $('#zMsg').textContent = etapa === 'Cancelada' ? 'El cliente verá la orden como cancelada y el operador ya no la verá.' : 'Sin fecha se toma la hora de ahora. El operador ya no la verá.';
+        return;
+      }
+      b.disabled = true; $('#zMsg').textContent = 'Guardando…';
+      try {
+        const j = await api({ accion:'cerrarOCa', sesion:S.sesion, clave:o.clave, etapa, fecha:$('#zFecha').value, comentario:com });
+        $('#zMsg').textContent = j.mensaje || (j.ok ? 'Listo.' : 'No se pudo cerrar.');
+        if (j.ok) { $('#zCom').value = ''; $('#zFecha').value = ''; setTimeout(() => { cargarDetalle(o.clave); cargarLista(); }, 800); }
+        else { b.dataset.ok = ''; b.textContent = 'Cerrar orden de carga'; }
+      } catch (e) { $('#zMsg').textContent = 'Sin conexión. Intenta de nuevo.'; b.dataset.ok = ''; b.textContent = 'Cerrar orden de carga'; }
+      finally { b.disabled = false; }
+    };
+  }
   const fA = $('#fArchivo');
   if (!fA) return;
   foto = null; gps = null;
