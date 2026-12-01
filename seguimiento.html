@@ -257,7 +257,7 @@ function pintarLista(){
   const filas = S.ordenes.filter(o => !q || [o.folio,o.productos,o.placas,o.remision,o.destino].join(' ').toLowerCase().includes(q));
   $('#ocs').innerHTML = filas.map(o => { const [t,c] = resumen(o); return `<button class="oc" type="button" aria-current="${o.clave===S.sel}" data-c="${esc(o.clave)}">
     <span class="num">${esc(o.folio)}</span><span class="pill" style="--c:var(${c})">${esc(t)}</span>
-    <span class="meta">${esc(o.productos)}${S.rol==='csa'&&!S.cuenta?' · '+esc(o.cuenta||'Sin cliente'):''}${S.rol==='transportista'?' · '+esc(o.placas):''} · ${esc(fCorta(o.fecha))}${o.pendientes?` · <b style="color:var(--st-warn)">${o.pendientes} por revisar</b>`:''}</span></button>`; }).join('')
+    <span class="meta">${esc(o.productos)}${S.rol==='csa'&&!S.cuenta?' · '+esc(o.cuenta||'Sin cliente'):''}${o.portal==='No'?' · <b>Cliente no la ve</b>':''}${S.rol==='transportista'?' · '+esc(o.placas):''} · ${esc(fCorta(o.fecha))}${o.pendientes?` · <b style="color:var(--st-warn)">${o.pendientes} por revisar</b>`:''}</span></button>`; }).join('')
     || '<div class="vacio">Ninguna orden coincide.</div>';
   document.querySelectorAll('.oc').forEach(b => b.onclick = () => { S.sel = b.dataset.c; pintarLista(); cargarDetalle(S.sel); });
 }
@@ -365,15 +365,18 @@ function tarjetaComentario(o){
   </div></section>`;
 }
 const AVISOS_RAPIDOS = ['Mándanos tu ubicación, por favor.', 'Sube la foto del ticket de báscula.', '¿A qué hora llegas a destino?', 'Llámanos en cuanto puedas.'];
+// Lo que pasó con el último aviso; sobrevive a la actualización automática de la pantalla
+let avisoEstado = { clave:'', msg:'', pedirCel:false };
 function tarjetaAviso(o){
+  const st = avisoEstado.clave === o.clave ? avisoEstado : { msg:'', pedirCel:false };
   return `<section class="panel card"><h3>Avisar al operador</h3>
   <div class="form">
     <p class="nota">${o.operador ? `Se abre WhatsApp para <b>${esc(o.operador)}</b>${o.placas ? ' · ' + esc(o.placas) : ''} con el mensaje listo y las ligas para subir ticket y ubicación. Solo falta tocar Enviar.` : 'Esta OCa no tiene operador capturado.'}</p>
     <div class="chips">${AVISOS_RAPIDOS.map(t => `<button type="button" class="chip" data-rap="${esc(t)}">${esc(t)}</button>`).join('')}</div>
     <label>Mensaje<textarea data-voz id="aMsj" maxlength="600" placeholder="Ej. Te esperan en destino a las 4 pm"></textarea></label>
-    <label id="aCelL" hidden>Celular del operador (10 dígitos; queda guardado)<input id="aCel" type="tel" inputmode="numeric" maxlength="14" placeholder="33 1234 5678"></label>
+    <label id="aCelL"${st.pedirCel ? '' : ' hidden'}>Celular del operador (10 dígitos; queda guardado)<input id="aCel" type="tel" inputmode="numeric" maxlength="14" placeholder="33 1234 5678"></label>
     <button class="btn" id="aEnviar" type="button"${o.operador ? '' : ' disabled'}>Avisar por WhatsApp</button>
-    <p class="nota" id="aRes" role="status"></p>
+    <p class="nota" id="aRes" role="status">${st.msg}</p>
   </div></section>`;
 }
 let foto = null, fotoEdad = null, gps = null;
@@ -415,20 +418,26 @@ function conectarAcciones(o){
   const aE = $('#aEnviar');
   if (aE) aE.onclick = async () => {
     const cel = $('#aCelL').hidden ? '' : $('#aCel').value.trim();
-    // La ventana se abre en el clic para que el navegador no la bloquee; luego se le pone la liga de WhatsApp
-    const w = window.open('about:blank', '_blank');
+    if (!$('#aCelL').hidden && !cel) { $('#aRes').textContent = 'Escribe el celular del operador (10 dígitos).'; $('#aCel').focus(); return; }
+    // En computadora la ventana se abre en el clic para que el navegador no la bloquee.
+    // En celular no: ahí se abre WhatsApp directo desde esta misma página.
+    const movil = matchMedia('(pointer:coarse)').matches;
+    const w = movil ? null : window.open('about:blank', '_blank');
     aE.disabled = true; $('#aRes').textContent = 'Preparando el mensaje…';
     try {
       const j = await api({ accion:'avisoOperador', sesion:S.sesion, clave:o.clave, mensaje:$('#aMsj').value, celular:cel });
       if (j.ok) {
-        if (w) w.location.href = j.wa; else location.href = j.wa;
-        $('#aRes').innerHTML = `Listo. Si WhatsApp no se abrió, <a href="${esc(j.wa)}" target="_blank" rel="noopener">tócalo aquí</a>.`;
+        avisoEstado = { clave:o.clave, pedirCel:false, msg:`Listo. Si WhatsApp no se abrió, <a href="${esc(j.wa)}" target="_blank" rel="noopener">tócalo aquí</a>.` };
+        $('#aRes').innerHTML = avisoEstado.msg;
         $('#aMsj').value = ''; $('#aCel').value = ''; $('#aCelL').hidden = true;
+        if (w) w.location.href = j.wa; else location.href = j.wa;
         setTimeout(() => cargarDetalle(o.clave), 1500);
       } else {
         if (w) w.close();
-        if (j.error === 'sincelular' || j.error === 'celular') { $('#aCelL').hidden = false; $('#aCel').focus(); }
-        $('#aRes').textContent = j.mensaje || 'No se pudo preparar el aviso.';
+        const pedir = j.error === 'sincelular' || j.error === 'celular';
+        avisoEstado = { clave:o.clave, pedirCel:pedir, msg:esc(j.mensaje || j.error || 'No se pudo preparar el aviso.') };
+        $('#aRes').innerHTML = avisoEstado.msg;
+        if (pedir) { $('#aCelL').hidden = false; $('#aCel').focus(); }
       }
     } catch (e) { if (w) w.close(); $('#aRes').textContent = 'Sin conexión. Intenta de nuevo.'; }
     finally { aE.disabled = false; }
