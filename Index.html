@@ -88,7 +88,7 @@
     $('oc').disabled = true; $('cajaManual').classList.add('oculto'); $('notaOc').textContent = '';
     if (!t) { $('oc').innerHTML = '<option value="">Primero elige el transportista</option>'; return; }
     $('oc').innerHTML = '<option value="">Cargando órdenes…</option>';
-    fetch(API + '?accion=ordenes&t=' + encodeURIComponent(t)).then(r => r.json()).then(res => {
+    fetch(API + '?accion=ordenes&t=' + encodeURIComponent(t) + '&op=' + encodeURIComponent(new URLSearchParams(location.search).get('op') || '')).then(r => r.json()).then(res => {
       if (!res.ok) throw new Error(res.error);
       const ordenes = res.ordenes;
       $('oc').innerHTML = '<option value="">' + (ordenes.length ? 'Elige tu orden…' : 'No hay órdenes abiertas') + '</option>' +
@@ -97,7 +97,7 @@
       // Si el enlace trae la orden de carga (aviso desde el portal), queda seleccionada
       const pre = clave(new URLSearchParams(location.search).get('oc'));
       const hit = pre && ordenes.find(o => clave(o.oc) === pre);
-      if (hit) $('oc').value = hit.oc;
+      if (hit) $('oc').value = hit.oc; else if (ordenes.length === 1) $('oc').value = ordenes[0].oc;
       $('oc').disabled = false;
       $('notaOc').textContent = ordenes.length === 1 ? '1 orden abierta de los últimos 30 días.' : ordenes.length + ' órdenes abiertas de los últimos 30 días.';
     }).catch(e => aviso('No se pudieron cargar las órdenes. Revisa tu señal y vuelve a abrir el enlace.', true));

@@ -78,7 +78,7 @@
   else { $('tr').textContent = 'Usa el enlace que te mandó logística'; $('tr').style.color = 'var(--err)'; $('btn').disabled = true; }
 
   function cargarOrdenes() {
-    fetch(API + '?accion=ordenes&t=' + encodeURIComponent(TRANSPORTISTA)).then(r => r.json()).then(res => {
+    fetch(API + '?accion=ordenes&t=' + encodeURIComponent(TRANSPORTISTA) + '&op=' + encodeURIComponent(new URLSearchParams(location.search).get('op') || '')).then(r => r.json()).then(res => {
       if (!res.ok) throw new Error(res.error);
       const ordenes = res.ordenes;
       $('oc').innerHTML = '<option value="">' + (ordenes.length ? 'Elige tu orden…' : 'No hay órdenes abiertas') + '</option>' +
