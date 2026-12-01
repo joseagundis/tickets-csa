@@ -4,29 +4,69 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ticket de báscula · Corporación Sayula</title>
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1319" media="(prefers-color-scheme: dark)">
 <style>
-  :root { --azul:#1a5fb4; --gris:#5e6470; --fondo:#f4f6f9; --ok:#2e7d32; --err:#c62828; --aviso:#8a5a00; }
+  /* Pensado para usarse en ruta: alto contraste al sol, tema oscuro de noche, botones grandes y estados con color + icono. */
+  :root {
+    --fondo:#eef1f5; --sup:#ffffff; --sup2:#e4e8ef; --borde:#aab2bf; --txt:#0f1419; --gris:#4a5260;
+    --ok:#0f6d31; --ok-bg:#e3f4e8; --warn:#8a4b00; --warn-bg:#fff1d6; --err:#a8201a; --err-bg:#fde7e5;
+    --azul:#0b57d0; --accent:#0b57d0; --accent-txt:#ffffff; --foco:#ffb300;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --fondo:#0e1319; --sup:#18202a; --sup2:#222c38; --borde:#3c4a5c; --txt:#f2f5f9; --gris:#a9b4c2;
+    --ok:#5fd68a; --ok-bg:#12301f; --warn:#ffc266; --warn-bg:#36280f; --err:#ff8a80; --err-bg:#3a1714;
+    --azul:#8ab4ff; --accent:#8ab4ff; --accent-txt:#0b1016;
+    color-scheme: dark;
+  } }
   * { box-sizing:border-box; }
-  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--fondo); color:#1c1f24; }
-  .caja { max-width:480px; margin:0 auto; padding:20px 16px 40px; }
-  .logo { display:block; height:110px; width:auto; margin:4px auto 12px; mix-blend-mode:multiply; }
-  h1 { font-size:22px; margin:8px 0 4px; }
-  p.sub { color:var(--gris); margin:0 0 20px; font-size:15px; }
-  label { display:block; font-weight:600; margin:16px 0 6px; font-size:15px; }
-  select, input[type=text], textarea { width:100%; font-size:17px; padding:12px; border:1px solid #c5cad3; border-radius:10px; background:#fff; font-family:inherit; }
-  .fijo { font-size:17px; padding:12px; border-radius:10px; background:#e9edf3; font-weight:600; }
-  select:disabled { background:#e9edf3; color:#1c1f24; }
-  textarea { min-height:70px; resize:vertical; }
-  .nota { font-size:13px; color:var(--gris); margin-top:6px; }
-  .nota.aviso { color:var(--aviso); }
+  html { -webkit-text-size-adjust:100%; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--fondo); color:var(--txt); font-size:17px; line-height:1.4; }
+  .caja { max-width:480px; margin:0 auto; padding:16px 16px 28px; }
+  .logo { display:block; height:84px; width:auto; margin:4px auto 10px; border-radius:12px; background:#fff; padding:6px 10px; }
+  h1 { font-size:24px; margin:6px 0 4px; letter-spacing:-.01em; }
+  p.sub { color:var(--gris); margin:0 0 14px; font-size:16px; }
+  label { display:block; font-weight:700; margin:18px 0 6px; font-size:16px; }
+  select, input[type=text], textarea { width:100%; font-size:18px; min-height:54px; padding:12px 14px; border:2px solid var(--borde); border-radius:12px;
+    background:var(--sup); color:var(--txt); font-family:inherit; }
+  select { font-weight:700; appearance:auto; }
+  select:focus, input:focus, textarea:focus, button:focus-visible, .foto:focus-visible { outline:3px solid var(--foco); outline-offset:2px; border-color:var(--accent); }
+  select:disabled { background:var(--sup2); color:var(--txt); opacity:1; }
+  .fijo { font-size:18px; padding:14px; border-radius:12px; background:var(--sup2); font-weight:700; border-left:6px solid var(--accent); }
+  textarea { min-height:84px; resize:vertical; }
+  ::placeholder { color:var(--gris); opacity:1; }
+  .nota { font-size:14.5px; color:var(--gris); margin-top:6px; }
+  .nota.aviso { color:var(--warn); background:var(--warn-bg); padding:10px 12px; border-radius:10px; font-weight:600; }
   .oculto { display:none; }
-  .foto { display:block; border:2px dashed #9aa3b2; border-radius:12px; padding:22px; text-align:center; background:#fff; cursor:pointer; color:var(--gris); font-weight:400; }
+  .foto { display:block; border:3px dashed var(--accent); border-radius:14px; padding:26px 16px; text-align:center; background:var(--sup);
+    cursor:pointer; color:var(--txt); font-weight:700; font-size:18px; }
   .foto img { max-width:100%; max-height:260px; border-radius:8px; display:none; margin:0 auto; }
   input[type=file] { display:none; }
-  button { width:100%; margin-top:24px; padding:15px; font-size:18px; font-weight:700; color:#fff; background:var(--azul); border:0; border-radius:12px; }
-  button:disabled { opacity:.6; }
-  #msg { margin-top:16px; font-size:16px; text-align:center; min-height:24px; }
+  #btn { position:sticky; bottom:12px; z-index:5; width:100%; margin-top:24px; min-height:60px; padding:16px; font-size:20px; font-weight:800;
+    color:var(--accent-txt); background:var(--accent); border:0; border-radius:14px; box-shadow:0 6px 18px rgba(0,0,0,.25); cursor:pointer; }
+  #btn:active { transform:translateY(1px); }
+  #btn:disabled { background:var(--sup2); color:var(--gris); box-shadow:none; }
+  #msg { margin-top:16px; font-size:17px; font-weight:700; text-align:center; min-height:24px; border-radius:12px; }
+  #msg.ok:not(:empty) { color:var(--ok); background:var(--ok-bg); padding:14px; }
+  #msg.err:not(:empty) { color:var(--err); background:var(--err-bg); padding:14px; }
   .ok { color:var(--ok); } .err { color:var(--err); }
+  /* Ubicación: el recuadro del GPS cambia de color según el estado */
+  .gps { font-weight:700; cursor:pointer; }
+  .gps a { color:inherit; }
+  .gps[data-st="ok"] { background:var(--ok-bg); color:var(--ok); border-left-color:var(--ok); }
+  .gps[data-st="wait"] { background:var(--warn-bg); color:var(--warn); border-left-color:var(--warn); }
+  .gps[data-st="err"] { background:var(--err-bg); color:var(--err); border-left-color:var(--err); }
+  .nv-b { min-height:44px; font-size:15.5px !important; border-width:2px !important; }
+  .voz-b { width:46px !important; height:46px !important; color:var(--accent-txt) !important; }
+  .terminar { display:block; width:100%; margin-top:14px; min-height:52px; padding:12px; font-size:17px; font-weight:700; font-family:inherit;
+    color:var(--txt); background:transparent; border:2px solid var(--borde); border-radius:14px; cursor:pointer; }
+  .terminar.listo { border-color:var(--accent); color:var(--accent); }
+  .caja [hidden] { display:none !important; }
+  .fin { text-align:center; padding:48px 16px; font-size:18px; }
+  .fin-t { font-size:28px; font-weight:800; margin:0 0 8px; color:var(--ok); }
+  @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
 </head>
 <body>
@@ -58,6 +98,8 @@
 
   <button id="btn" onclick="enviar()">Enviar ticket</button>
   <div id="msg"></div>
+  <button id="terminar" type="button" class="terminar">Terminar y cerrar</button>
+  <div id="fin" class="fin" hidden><p class="fin-t">✅ Listo</p><p>Ya puedes cerrar esta pestaña o regresar a WhatsApp.</p></div>
 </div>
 <script>
   // Dirección de la Aplicación web de Apps Script (la misma de Power Query)
@@ -284,5 +326,27 @@
 })();
 </script>
 
+<script>
+// Terminar: cierra la pestaña si el navegador lo permite; si no (casi siempre cuando viene de WhatsApp),
+// apaga el micrófono, limpia la página y deja un aviso para cerrarla. Así no queda nada abierto ni grabando.
+(function () {
+  const b = document.getElementById('terminar');
+  b.onclick = () => {
+    try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {}
+    document.querySelectorAll('.nv-b.on, .voz-b.on').forEach(x => { try { x.click(); } catch (e) {} });
+    window.close();
+    setTimeout(() => {
+      document.querySelectorAll('.caja > *:not(.logo):not(#fin)').forEach(x => x.hidden = true);
+      document.getElementById('fin').hidden = false;
+      window.scrollTo(0, 0);
+    }, 300);
+  };
+  // Después de enviar, el botón se resalta para invitar a terminar
+  new MutationObserver(() => {
+    const m = document.getElementById('msg');
+    b.classList.toggle('listo', m.className === 'ok' && /✅/.test(m.textContent));
+  }).observe(document.getElementById('msg'), { childList: true, characterData: true, subtree: true, attributes: true });
+})();
+</script>
 </body>
 </html>
