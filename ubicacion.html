@@ -67,6 +67,7 @@
 <script>
   const API = 'https://script.google.com/macros/s/AKfycbzGsM6DjU8TQ-Hz6njae5Zct9eqCKV6drGlOZ11ulmdcoO0xvkjM-mrrJSfWetzsXfO/exec';
   const TRANSPORTISTA = (new URLSearchParams(location.search).get('t') || '').trim();
+  const clave = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const MANUAL = '__manual__';
   let imagen = null, fotoEdadSeg = null, pos = null;
   const $ = id => document.getElementById(id);
@@ -84,6 +85,10 @@
         ordenes.map(o => '<option value="' + esc(o.oc) + '">' + esc(o.oc) + ' · ' + esc(o.fecha) + (o.placas ? ' · ' + esc(o.placas) : '') + '</option>').join('') +
         '<option value="' + MANUAL + '">⚠️ No aparece mi orden</option>';
       if (ordenes.length === 1) $('oc').value = ordenes[0].oc;
+      // Si el enlace trae la orden de carga (aviso desde el portal), queda seleccionada
+      const pre = clave(new URLSearchParams(location.search).get('oc'));
+      const hit = pre && ordenes.find(o => clave(o.oc) === pre);
+      if (hit) $('oc').value = hit.oc;
       $('oc').disabled = false;
     }).catch(() => aviso('No se pudieron cargar las órdenes. Revisa tu señal y vuelve a abrir el enlace.', true));
   }

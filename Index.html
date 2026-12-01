@@ -63,6 +63,7 @@
   // Dirección de la Aplicación web de Apps Script (la misma de Power Query)
   const API = 'https://script.google.com/macros/s/AKfycbzGsM6DjU8TQ-Hz6njae5Zct9eqCKV6drGlOZ11ulmdcoO0xvkjM-mrrJSfWetzsXfO/exec';
   const PRE = new URLSearchParams(location.search).get('t') || '';
+  const clave = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const MANUAL = '__manual__';
   let imagen = null;
   const $ = id => document.getElementById(id);
@@ -93,6 +94,10 @@
       $('oc').innerHTML = '<option value="">' + (ordenes.length ? 'Elige tu orden…' : 'No hay órdenes abiertas') + '</option>' +
         ordenes.map(o => '<option value="' + esc(o.oc) + '">' + esc(o.oc) + ' · ' + esc(o.fecha) + (o.placas ? ' · ' + esc(o.placas) : '') + '</option>').join('') +
         '<option value="' + MANUAL + '">⚠️ No aparece mi orden</option>';
+      // Si el enlace trae la orden de carga (aviso desde el portal), queda seleccionada
+      const pre = clave(new URLSearchParams(location.search).get('oc'));
+      const hit = pre && ordenes.find(o => clave(o.oc) === pre);
+      if (hit) $('oc').value = hit.oc;
       $('oc').disabled = false;
       $('notaOc').textContent = ordenes.length === 1 ? '1 orden abierta de los últimos 30 días.' : ordenes.length + ' órdenes abiertas de los últimos 30 días.';
     }).catch(e => aviso('No se pudieron cargar las órdenes. Revisa tu señal y vuelve a abrir el enlace.', true));
