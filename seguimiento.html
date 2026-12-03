@@ -123,6 +123,15 @@ a{color:var(--accent)}
 .chip[aria-pressed="true"]{background:var(--accent);color:var(--surface)}
 .datos small{display:block;font-size:12px;color:var(--muted)}
 .chip{cursor:pointer;border:1px solid var(--accent);background:transparent;color:var(--accent);border-radius:99px;padding:6px 12px;font:inherit;font-size:13px}
+.acc-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end}
+.acc-form label{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.acc-lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.acc-lista li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}
+.acc-lista .u{font-family:var(--mono);font-weight:500}
+.acc-lista .m{font-size:12.5px;color:var(--muted)}
+.acc-lista .off{opacity:.55}
+.acc-clave{border:2px solid var(--st-ok);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.acc-clave pre{margin:0;font-family:var(--mono);font-size:14px;white-space:pre-wrap;word-break:break-word}
 .aviso{font-size:12.5px;color:var(--muted);background:var(--accent-soft);border-radius:8px;padding:8px 12px;margin:0}
 </style>
 </head>
@@ -145,10 +154,12 @@ a{color:var(--accent)}
     </div>
     <div class="hright">
       <select id="selCuenta" aria-label="Cliente" hidden></select>
+      <button class="btn sec" id="btnAccesos" type="button" aria-expanded="false" hidden>Accesos de clientes</button>
       <button class="btn sec" id="btnActualizar" type="button">Actualizar</button>
       <button class="btn sec" id="btnSalir" type="button">Salir</button>
     </div>
   </header>
+  <section class="panel card" id="accesos" aria-label="Accesos de clientes" hidden></section>
   <div class="grid">
     <section class="panel list" aria-label="Órdenes de carga">
       <input id="q" type="search" placeholder="Buscar orden de carga, producto, placas o remisión">
@@ -216,6 +227,7 @@ $('#login').addEventListener('submit', async ev => {
 function salir(msg){
   ['rastreo_sesion','rastreo_nombre','rastreo_rol','rastreo_cuentas','rastreo_cuenta'].forEach(k => guardar(k, null));
   S = { sesion:null, nombre:'', rol:'', cuentas:[], cuenta:'', ordenes:[], sel:null, hist:null };
+  ACC = { usuarios: [], cuentas: [] }; $('#accesos').hidden = true; $('#accesos').innerHTML = '';
   $('#app').hidden = true; $('#login').hidden = false; $('#errLogin').textContent = msg || '';
 }
 $('#btnSalir').onclick = () => salir();
@@ -239,6 +251,8 @@ function mostrarApp(){
   $('#login').hidden = true; $('#app').hidden = false;
   const csa = S.rol === 'csa';
   $('#selCuenta').hidden = !csa;
+  $('#filtro [data-f="Cancelada"]').hidden = !csa; // el cliente no ve canceladas
+  $('#btnAccesos').hidden = !csa; if (!csa) $('#accesos').hidden = true;
   if (csa) $('#selCuenta').innerHTML = '<option value="">Todos los clientes</option>' + S.cuentas.map(c => `<option${c===S.cuenta?' selected':''}>${esc(c)}</option>`).join('');
   cargarLista();
 }
@@ -512,7 +526,7 @@ function conectarAcciones(o){
       if ($('#zFecha').validity && $('#zFecha').validity.badInput) { $('#zMsg').textContent = 'La fecha de entrega está incompleta.'; return; }
       if (!b.dataset.ok) { // segundo clic para confirmar: no se puede deshacer desde aquí
         b.dataset.ok = '1'; b.textContent = etapa === 'Cancelada' ? 'Sí, cancelar ' + o.folio : 'Sí, marcar ' + o.folio + ' como entregada';
-        $('#zMsg').textContent = etapa === 'Cancelada' ? 'El cliente verá la orden como cancelada y el operador ya no la verá.' : 'Sin fecha se toma la hora de ahora. El operador ya no la verá.';
+        $('#zMsg').textContent = etapa === 'Cancelada' ? 'El cliente y el operador ya no verán esta orden.' : 'Sin fecha se toma la hora de ahora. El operador ya no la verá.';
         return;
       }
       b.disabled = true; $('#zMsg').textContent = 'Guardando…';
@@ -563,6 +577,79 @@ function conectarAcciones(o){
       else b.disabled = false;
     } catch (e) { $('#fMsg').textContent = 'Sin señal. Intenta de nuevo cuando tengas internet.'; b.disabled = false; }
   };
+}
+
+/* ---------- Accesos de clientes (solo CSA): alta, clave nueva, activar/desactivar sin abrir la hoja ---------- */
+const PORTAL_URL = location.origin + location.pathname;
+let ACC = { usuarios: [], cuentas: [] };
+$('#btnAccesos').onclick = () => {
+  const p = $('#accesos'), abrir = p.hidden;
+  p.hidden = !abrir; $('#btnAccesos').setAttribute('aria-expanded', String(abrir));
+  if (abrir) cargarAccesos();
+};
+async function cargarAccesos(){
+  const p = $('#accesos');
+  if (!ACC.usuarios.length) p.innerHTML = '<div class="cargando">Cargando accesos…</div>';
+  try {
+    const j = await api({ accion:'usuariosClientes', sesion:S.sesion });
+    if (!j.ok) { p.innerHTML = `<p class="err">${esc(j.mensaje || j.error)}</p>`; return; }
+    ACC = { usuarios: j.usuarios, cuentas: j.cuentas };
+    pintarAccesos();
+  } catch (e) { if (e.message !== 'sesion') p.innerHTML = '<p class="err">Sin conexión. Intenta de nuevo.</p>'; }
+}
+function sugerirUsuario(c){ return String(c || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)[0] || ''; }
+function pintarAccesos(claveMostrar){
+  const p = $('#accesos');
+  p.innerHTML = `<h3>Accesos de clientes</h3>
+  <p class="nota">Cada cliente entra con su usuario y solo ve sus órdenes de carga. La clave la genera el sistema y se muestra una sola vez: cópiala y mándala al cliente.</p>
+  <div id="accClave"></div>
+  <form class="acc-form" id="accForm">
+    <label>Cliente<select id="accCuenta" required><option value="">Elige el cliente…</option>${ACC.cuentas.map(c => `<option>${esc(c)}</option>`).join('')}</select></label>
+    <label>Usuario<input id="accUsuario" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ej. autlan"></label>
+    <label>Contacto (opcional)<input id="accNombre" autocomplete="off" placeholder="Nombre de quien entra"></label>
+    <button class="btn" id="accCrear" type="submit">Crear acceso</button>
+  </form>
+  <p class="err" id="accMsg" role="status"></p>
+  <ul class="acc-lista">${ACC.usuarios.map(u => `<li class="${u.activo ? '' : 'off'}"><div><span class="u">${esc(u.usuario)}</span> · ${esc(u.cuenta)}${u.nombre && u.nombre !== u.cuenta ? ' · ' + esc(u.nombre) : ''}
+      <div class="m">${u.activo ? (u.ultimo ? 'Último acceso ' + esc(fCorta(u.ultimo)) : 'Todavía no entra') : 'Desactivado'}</div></div>
+      <div class="chips"><button type="button" class="chip" data-clave="${esc(u.usuario)}">Clave nueva</button>
+      <button type="button" class="chip" data-act="${esc(u.usuario)}" data-v="${u.activo ? '0' : '1'}">${u.activo ? 'Desactivar' : 'Activar'}</button></div></li>`).join('') || '<li class="m">Todavía no hay clientes con acceso.</li>'}</ul>`;
+  if (claveMostrar) mostrarClave(claveMostrar);
+  $('#accCuenta').onchange = e => { const u = $('#accUsuario'); if (!u.value || u.dataset.auto) { u.value = sugerirUsuario(e.target.value); u.dataset.auto = '1'; } };
+  $('#accUsuario').oninput = e => { delete e.target.dataset.auto; };
+  $('#accForm').onsubmit = async ev => {
+    ev.preventDefault();
+    const usuario = $('#accUsuario').value.trim().toLowerCase();
+    if (ACC.usuarios.some(u => u.usuario === usuario)) { $('#accMsg').textContent = 'Ese usuario ya existe. Usa "Clave nueva" en la lista si el cliente la olvidó.'; return; }
+    await guardarAcceso({ usuario, cuenta: $('#accCuenta').value, nombre: $('#accNombre').value }, $('#accCrear'));
+  };
+  p.querySelectorAll('[data-clave]').forEach(b => b.onclick = () => confirmarAcc(b, 'Sí, generar clave nueva', () => guardarAcceso({ usuario: b.dataset.clave, activo: true, nuevaClave: true }, b)));
+  p.querySelectorAll('[data-act]').forEach(b => b.onclick = () => b.dataset.v === '1' ? guardarAcceso({ usuario: b.dataset.act, activo: true }, b)
+    : confirmarAcc(b, 'Sí, desactivar', () => guardarAcceso({ usuario: b.dataset.act, activo: false }, b)));
+}
+// Segundo toque confirma (sin ventanas emergentes)
+function confirmarAcc(b, texto, fn){
+  if (b.dataset.ok) return fn();
+  b.dataset.ok = '1'; const antes = b.textContent; b.textContent = texto;
+  setTimeout(() => { if (b.isConnected && b.dataset.ok) { delete b.dataset.ok; b.textContent = antes; } }, 6000);
+}
+async function guardarAcceso(datos, b){
+  $('#accMsg').textContent = ''; b.disabled = true;
+  try {
+    const j = await api(Object.assign({ accion:'guardarUsuarioCliente', sesion:S.sesion }, datos));
+    if (!j.ok) { $('#accMsg').textContent = j.mensaje || j.error; b.disabled = false; return; }
+    const r = await api({ accion:'usuariosClientes', sesion:S.sesion });
+    if (r.ok) ACC = { usuarios: r.usuarios, cuentas: r.cuentas };
+    pintarAccesos(j.clave ? { usuario: j.usuario, clave: j.clave } : null);
+    if (!j.clave) $('#accMsg').textContent = j.mensaje;
+  } catch (e) { if (e.message !== 'sesion') { $('#accMsg').textContent = 'Sin conexión. Intenta de nuevo.'; b.disabled = false; } }
+}
+function mostrarClave(x){
+  const texto = `Rastreo de órdenes de carga CSA\n${PORTAL_URL}\nUsuario: ${x.usuario}\nClave: ${x.clave}`;
+  $('#accClave').innerHTML = `<div class="acc-clave"><b>Copia estos datos ahora. La clave no se vuelve a mostrar.</b><pre>${esc(texto)}</pre>
+    <div class="chips"><button type="button" class="chip" id="accCopiar">Copiar</button><button type="button" class="chip" id="accListo">Ya lo copié</button></div></div>`;
+  $('#accCopiar').onclick = async () => { try { await navigator.clipboard.writeText(texto); $('#accCopiar').textContent = 'Copiado ✓'; } catch (e) { $('#accCopiar').textContent = 'Selecciona el texto y cópialo'; } };
+  $('#accListo').onclick = () => { $('#accClave').innerHTML = ''; };
 }
 
 /* ---------- Arranque ---------- */
