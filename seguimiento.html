@@ -130,6 +130,10 @@ a{color:var(--accent)}
 .acc-lista .u{font-family:var(--mono);font-weight:500}
 .acc-lista .m{font-size:12.5px;color:var(--muted)}
 .acc-lista .off{opacity:.55}
+.acc-falta{border:1px solid var(--line);border-left:4px solid var(--st-warn);border-radius:10px;padding:10px 14px}
+.acc-falta summary{cursor:pointer;font-weight:600}
+.acc-falta .acc-lista li:first-child{border-top:0}
+.acc-cuenta{font-weight:600}
 .acc-clave{border:2px solid var(--st-ok);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
 .acc-clave pre{margin:0;font-family:var(--mono);font-size:14px;white-space:pre-wrap;word-break:break-word}
 .aviso{font-size:12.5px;color:var(--muted);background:var(--accent-soft);border-radius:8px;padding:8px 12px;margin:0}
@@ -227,7 +231,7 @@ $('#login').addEventListener('submit', async ev => {
 function salir(msg){
   ['rastreo_sesion','rastreo_nombre','rastreo_rol','rastreo_cuentas','rastreo_cuenta'].forEach(k => guardar(k, null));
   S = { sesion:null, nombre:'', rol:'', cuentas:[], cuenta:'', ordenes:[], sel:null, hist:null };
-  ACC = { usuarios: [], cuentas: [] }; $('#accesos').hidden = true; $('#accesos').innerHTML = '';
+  ACC = { usuarios: [], cuentas: [], sinAcceso: [] }; $('#btnAccesos').textContent = 'Accesos de clientes'; $('#btnAccesos').style.borderColor = ''; $('#accesos').hidden = true; $('#accesos').innerHTML = '';
   $('#app').hidden = true; $('#login').hidden = false; $('#errLogin').textContent = msg || '';
 }
 $('#btnSalir').onclick = () => salir();
@@ -252,7 +256,7 @@ function mostrarApp(){
   const csa = S.rol === 'csa';
   $('#selCuenta').hidden = !csa;
   $('#filtro [data-f="Cancelada"]').hidden = !csa; // el cliente no ve canceladas
-  $('#btnAccesos').hidden = !csa; if (!csa) $('#accesos').hidden = true;
+  $('#btnAccesos').hidden = !csa; if (!csa) $('#accesos').hidden = true; else revisarSinAcceso();
   if (csa) $('#selCuenta').innerHTML = '<option value="">Todos los clientes</option>' + S.cuentas.map(c => `<option${c===S.cuenta?' selected':''}>${esc(c)}</option>`).join('');
   cargarLista();
 }
@@ -581,7 +585,16 @@ function conectarAcciones(o){
 
 /* ---------- Accesos de clientes (solo CSA): alta, clave nueva, activar/desactivar sin abrir la hoja ---------- */
 const PORTAL_URL = location.origin + location.pathname;
-let ACC = { usuarios: [], cuentas: [] };
+let ACC = { usuarios: [], cuentas: [], sinAcceso: [] };
+// Contador en el botón: se ve al entrar como CSA, sin abrir el panel
+function contadorAccesos(){
+  const n = (ACC.sinAcceso || []).length;
+  $('#btnAccesos').textContent = 'Accesos de clientes' + (n ? ' · ' + n + ' sin acceso' : '');
+  $('#btnAccesos').style.borderColor = n ? 'var(--st-warn)' : '';
+}
+async function revisarSinAcceso(){
+  try { const j = await api({ accion:'usuariosClientes', sesion:S.sesion }); if (j.ok) { ACC = { usuarios: j.usuarios, cuentas: j.cuentas, sinAcceso: j.sinAcceso || [] }; contadorAccesos(); } } catch (e) {}
+}
 $('#btnAccesos').onclick = () => {
   const p = $('#accesos'), abrir = p.hidden;
   p.hidden = !abrir; $('#btnAccesos').setAttribute('aria-expanded', String(abrir));
@@ -593,8 +606,8 @@ async function cargarAccesos(){
   try {
     const j = await api({ accion:'usuariosClientes', sesion:S.sesion });
     if (!j.ok) { p.innerHTML = `<p class="err">${esc(j.mensaje || j.error)}</p>`; return; }
-    ACC = { usuarios: j.usuarios, cuentas: j.cuentas };
-    pintarAccesos();
+    ACC = { usuarios: j.usuarios, cuentas: j.cuentas, sinAcceso: j.sinAcceso || [] };
+    contadorAccesos(); pintarAccesos();
   } catch (e) { if (e.message !== 'sesion') p.innerHTML = '<p class="err">Sin conexión. Intenta de nuevo.</p>'; }
 }
 function sugerirUsuario(c){ return String(c || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)[0] || ''; }
@@ -603,6 +616,12 @@ function pintarAccesos(claveMostrar){
   p.innerHTML = `<h3>Accesos de clientes</h3>
   <p class="nota">Cada cliente entra con su usuario y solo ve sus órdenes de carga. La clave la genera el sistema y se muestra una sola vez: cópiala y mándala al cliente.</p>
   <div id="accClave"></div>
+  ${ACC.sinAcceso && ACC.sinAcceso.length ? `<details class="acc-falta" open><summary>${ACC.sinAcceso.length} cliente${ACC.sinAcceso.length === 1 ? '' : 's'} sin acceso</summary>
+    <p class="nota">Destinos con órdenes de carga visibles en el portal que todavía no tienen usuario.</p>
+    <ul class="acc-lista">${ACC.sinAcceso.map(x => `<li><div><span class="acc-cuenta">${esc(x.cuenta)}</span>
+      <div class="m">${x.ocas} OCa${x.activas ? ' · ' + x.activas + ' en curso' : ''}${x.ultima ? ' · última ' + esc(fCorta(x.ultima)) : ''}</div></div>
+      <button type="button" class="chip" data-falta="${esc(x.cuenta)}">Crear acceso</button></li>`).join('')}</ul></details>`
+    : (ACC.usuarios.length ? '<p class="ok">Todos los clientes con órdenes de carga en el portal ya tienen acceso.</p>' : '')}
   <form class="acc-form" id="accForm">
     <label>Cliente<select id="accCuenta" required><option value="">Elige el cliente…</option>${ACC.cuentas.map(c => `<option>${esc(c)}</option>`).join('')}</select></label>
     <label>Usuario<input id="accUsuario" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ej. autlan"></label>
@@ -617,6 +636,13 @@ function pintarAccesos(claveMostrar){
   if (claveMostrar) mostrarClave(claveMostrar);
   $('#accCuenta').onchange = e => { const u = $('#accUsuario'); if (!u.value || u.dataset.auto) { u.value = sugerirUsuario(e.target.value); u.dataset.auto = '1'; } };
   $('#accUsuario').oninput = e => { delete e.target.dataset.auto; };
+  // "Crear acceso" en un cliente sin acceso: llena el formulario y deja listo el botón
+  p.querySelectorAll('[data-falta]').forEach(b => b.onclick = () => {
+    const sel = $('#accCuenta'), c = b.dataset.falta;
+    if (![...sel.options].some(o => o.value === c)) sel.insertAdjacentHTML('beforeend', `<option>${esc(c)}</option>`);
+    sel.value = c; $('#accUsuario').value = ''; sel.onchange({ target: sel });
+    $('#accForm').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#accUsuario').focus();
+  });
   $('#accForm').onsubmit = async ev => {
     ev.preventDefault();
     const usuario = $('#accUsuario').value.trim().toLowerCase();
@@ -639,7 +665,7 @@ async function guardarAcceso(datos, b){
     const j = await api(Object.assign({ accion:'guardarUsuarioCliente', sesion:S.sesion }, datos));
     if (!j.ok) { $('#accMsg').textContent = j.mensaje || j.error; b.disabled = false; return; }
     const r = await api({ accion:'usuariosClientes', sesion:S.sesion });
-    if (r.ok) ACC = { usuarios: r.usuarios, cuentas: r.cuentas };
+    if (r.ok) { ACC = { usuarios: r.usuarios, cuentas: r.cuentas, sinAcceso: r.sinAcceso || [] }; contadorAccesos(); }
     pintarAccesos(j.clave ? { usuario: j.usuario, clave: j.clave } : null);
     if (!j.clave) $('#accMsg').textContent = j.mensaje;
   } catch (e) { if (e.message !== 'sesion') { $('#accMsg').textContent = 'Sin conexión. Intenta de nuevo.'; b.disabled = false; } }
