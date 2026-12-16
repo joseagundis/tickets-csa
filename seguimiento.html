@@ -139,6 +139,23 @@ a{color:var(--accent)}
 .acc-cuenta{font-weight:600}
 .acc-clave{border:2px solid var(--st-ok);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
 .acc-clave pre{margin:0;font-family:var(--mono);font-size:14px;white-space:pre-wrap;word-break:break-word}
+/* Vista de tickets (solo CSA) */
+.tk-barra{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin:8px 0}
+.tk-barra input[type=search]{flex:1 1 260px;width:auto;min-width:0}
+.tk-barra select{flex:0 0 auto;width:auto;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
+.tk-barra~.filtro{margin:4px 0}
+.tk-res{font-size:13px;color:var(--muted);margin:4px 0 8px}
+.tk-res b{color:var(--fg);font-variant-numeric:tabular-nums}
+.tk-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:10px;max-height:60vh;overflow-y:auto}
+.tk{border-collapse:collapse;width:100%;font-size:13px;min-width:860px}
+.tk th,.tk td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space:nowrap}
+.tk th{position:sticky;top:0;background:var(--surface);color:var(--muted);font-weight:600;font-size:12px;z-index:1}
+.tk td.n,.tk th.n{text-align:right;font-variant-numeric:tabular-nums}
+.tk td.f{font-family:var(--mono)}
+.tk td.w{white-space:normal;min-width:160px}
+.tk tr:hover td{background:var(--bg)}
+.tk .tag{font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:99px;background:color-mix(in srgb,var(--c) 14%,transparent);color:var(--c)}
+.tk .m{display:block;font-size:11.5px;color:var(--muted)}
 .aviso{font-size:12.5px;color:var(--muted);background:var(--accent-soft);border-radius:8px;padding:8px 12px;margin:0}
 </style>
 </head>
@@ -161,11 +178,13 @@ a{color:var(--accent)}
     </div>
     <div class="hright">
       <select id="selCuenta" aria-label="Cliente" hidden></select>
+      <button class="btn sec" id="btnTickets" type="button" aria-expanded="false" hidden>Tickets</button>
       <button class="btn sec" id="btnAccesos" type="button" aria-expanded="false" hidden>Accesos de clientes</button>
       <button class="btn sec" id="btnActualizar" type="button">Actualizar</button>
       <button class="btn sec" id="btnSalir" type="button">Salir</button>
     </div>
   </header>
+  <section class="panel card" id="tickets" aria-label="Tickets de báscula" hidden></section>
   <section class="panel card" id="accesos" aria-label="Accesos de clientes" hidden></section>
   <div class="grid">
     <section class="panel list" aria-label="Órdenes de carga">
@@ -236,6 +255,7 @@ function salir(msg){
   ['rastreo_sesion','rastreo_nombre','rastreo_rol','rastreo_cuentas','rastreo_cuenta'].forEach(k => guardar(k, null));
   S = { sesion:null, nombre:'', rol:'', cuentas:[], cuenta:'', ordenes:[], sel:null, hist:null };
   ACC = { usuarios: [], cuentas: [], sinAcceso: [] }; $('#btnAccesos').textContent = 'Accesos de clientes'; $('#btnAccesos').style.borderColor = ''; $('#accesos').hidden = true; $('#accesos').innerHTML = '';
+  TK = { lista: null, dias: TK.dias }; $('#tickets').hidden = true; $('#tickets').innerHTML = '';
   $('#app').hidden = true; $('#login').hidden = false; $('#errLogin').textContent = msg || '';
 }
 $('#btnSalir').onclick = () => salir();
@@ -280,6 +300,7 @@ function mostrarApp(){
   $('#selCuenta').hidden = !csa;
   $('#filtro [data-f="Cancelada"]').hidden = !csa; // el cliente no ve canceladas
   $('#btnAccesos').hidden = !csa; if (!csa) $('#accesos').hidden = true; else revisarSinAcceso();
+  $('#btnTickets').hidden = !csa; if (!csa) $('#tickets').hidden = true;
   if (csa) $('#selCuenta').innerHTML = '<option value="">Todos los clientes</option>' + S.cuentas.map(c => `<option${c===S.cuenta?' selected':''}>${esc(c)}</option>`).join('');
   cargarLista();
 }
@@ -605,6 +626,111 @@ function conectarAcciones(o){
       else b.disabled = false;
     } catch (e) { $('#fMsg').textContent = 'Sin señal. Intenta de nuevo cuando tengas internet.'; b.disabled = false; }
   };
+}
+
+/* ---------- Tickets de báscula (solo CSA): tabla con búsqueda y filtros, sin abrir el Google Sheet ---------- */
+let TK = { lista: null, dias: Number(leer('rastreo_tk_dias')) || 30 };
+let tkFiltro = { q: '', tipo: 'todos', est: 'todos', log: 'todas' };
+$('#btnTickets').onclick = () => {
+  const p = $('#tickets'), abrir = p.hidden;
+  p.hidden = !abrir; $('#btnTickets').setAttribute('aria-expanded', String(abrir));
+  if (abrir) cargarTickets();
+};
+async function cargarTickets(){
+  const p = $('#tickets');
+  if (!TK.lista) p.innerHTML = '<div class="cargando">Cargando tickets…</div>';
+  try {
+    const j = await api({ accion:'ticketsPortal', sesion:S.sesion, dias:TK.dias });
+    if (!j.ok) { p.innerHTML = `<p class="err">${esc(j.mensaje || j.error)}</p>`; return; }
+    TK.lista = j.tickets || []; TK.actualizado = j.actualizado;
+    pintarTickets();
+  } catch (e) { if (e.message !== 'sesion') p.innerHTML = '<p class="err">Sin conexión. Intenta de nuevo.</p>'; }
+}
+const kgTxt = n => n ? Number(n).toLocaleString('es-MX') : '';
+const sufijoFolio = f => (String(f || '').trim().split(/\s+/).pop() || '').toUpperCase();
+function estTicket(t){
+  const e = String(t.estatus || '');
+  if (/REVISAR/i.test(e)) return ['Revisar', '--st-warn'];
+  if (/DUPLICAD/i.test(e)) return ['Duplicado', '--muted'];
+  if (!t.oca) return ['Sin OCa', '--st-tran'];
+  return [e || 'OK', '--st-ok'];
+}
+function ticketsFiltrados(){
+  const q = tkFiltro.q.trim().toLowerCase();
+  return (TK.lista || []).filter(t => {
+    if (tkFiltro.tipo !== 'todos' && t.tipo !== tkFiltro.tipo) return false;
+    const est = estTicket(t)[0];
+    if (tkFiltro.est === 'revisar' && est !== 'Revisar') return false;
+    if (tkFiltro.est === 'sinoca' && est !== 'Sin OCa') return false;
+    if (tkFiltro.log !== 'todas' && sufijoFolio(t.oca) !== tkFiltro.log) return false;
+    return !q || [t.oca, t.transportista, t.destino, t.placas, t.folioTicket, t.bascula, t.producto, t.conductor, t.observaciones]
+      .join(' ').toLowerCase().includes(q);
+  });
+}
+function pintarTickets(){
+  const p = $('#tickets');
+  const chip = (grupo, v, txt) => `<button type="button" class="chip" data-tk="${grupo}" data-v="${v}" aria-pressed="${tkFiltro[grupo] === v}">${txt}</button>`;
+  p.innerHTML = `<h3>Tickets de báscula</h3>
+  <p class="nota">Lo que la IA leyó de cada foto. Los tickets en "Revisar" no los ve el cliente hasta que los muestres en la historia de la OCa.</p>
+  <div class="tk-barra">
+    <input id="tkQ" type="search" placeholder="Buscar OCa, transportista, destino, placas o folio" value="${esc(tkFiltro.q)}">
+    <select id="tkDias" aria-label="Periodo">${[7, 15, 30, 60, 90, 180].map(d => `<option value="${d}"${d === TK.dias ? ' selected' : ''}>Últimos ${d} días</option>`).join('')}</select>
+    <button type="button" class="chip" id="tkCsv">Descargar para Excel</button>
+  </div>
+  <div class="chips filtro" role="group" aria-label="Persona de logística">${chip('log', 'todas', 'Todas')}${LOGISTICA.map(([k, n]) => chip('log', k, `<b>${k}</b> ${n}`)).join('')}</div>
+  <div class="chips filtro" role="group" aria-label="Tipo y estatus">${chip('tipo', 'todos', 'Carga y descarga')}${chip('tipo', 'Carga', 'Carga')}${chip('tipo', 'Descarga', 'Descarga')}
+    <span style="width:8px"></span>${chip('est', 'todos', 'Todos')}${chip('est', 'revisar', 'Por revisar')}${chip('est', 'sinoca', 'Sin OCa')}</div>
+  <p class="tk-res" id="tkRes" role="status"></p>
+  <div class="tk-wrap"><table class="tk"><thead><tr>
+    <th>Recibido</th><th>OCa</th><th>Tipo</th><th>Transportista</th><th>Destino</th><th>Báscula · folio</th>
+    <th class="n">Bruto kg</th><th class="n">Tara kg</th><th class="n">Neto kg</th><th>Estatus</th><th>Foto</th></tr></thead>
+    <tbody id="tkBody"></tbody></table></div>`;
+  $('#tkQ').oninput = e => { tkFiltro.q = e.target.value; pintarFilasTickets(); };
+  $('#tkDias').onchange = e => { TK.dias = Number(e.target.value); guardar('rastreo_tk_dias', String(TK.dias)); TK.lista = null; cargarTickets(); };
+  $('#tkCsv').onclick = descargarTicketsCsv;
+  p.querySelectorAll('[data-tk]').forEach(b => b.onclick = () => {
+    tkFiltro[b.dataset.tk] = b.dataset.v;
+    p.querySelectorAll(`[data-tk="${b.dataset.tk}"]`).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    pintarFilasTickets();
+  });
+  pintarFilasTickets();
+}
+function pintarFilasTickets(){
+  const l = ticketsFiltrados();
+  const neto = l.reduce((a, t) => a + (Number(t.neto) || 0), 0);
+  const rev = l.filter(t => estTicket(t)[0] === 'Revisar').length;
+  $('#tkRes').innerHTML = `<b>${l.length}</b> ticket${l.length === 1 ? '' : 's'} · neto <b>${kgTxt(neto) || 0}</b> kg${rev ? ` · <b>${rev}</b> por revisar` : ''}${TK.actualizado ? ' · al ' + esc(fCorta(TK.actualizado)) : ''}`;
+  $('#tkBody').innerHTML = l.map(t => {
+    const [et, col] = estTicket(t);
+    const enLista = t.clave && S.ordenes.some(o => o.clave === t.clave);
+    return `<tr>
+      <td>${esc(fCorta(t.recibido))}</td>
+      <td class="f">${t.oca ? (enLista ? `<button type="button" class="lnk" data-ir="${esc(t.clave)}">${esc(t.oca)}</button>` : esc(t.oca)) : '<span class="m">Sin capturar</span>'}${t.etapa ? `<span class="m">${esc(t.etapa)}</span>` : ''}</td>
+      <td>${esc(t.tipo) || '<span class="m">Sin dato</span>'}</td>
+      <td class="w">${esc(t.transportista)}${t.placas ? `<span class="m">${esc(t.placas)}${t.conductor ? ' · ' + esc(t.conductor) : ''}</span>` : ''}</td>
+      <td class="w">${esc(t.destino)}${t.producto ? `<span class="m">${esc(t.producto)}</span>` : ''}</td>
+      <td>${esc(t.bascula)}${t.folioTicket ? `<span class="m">Folio ${esc(t.folioTicket)}</span>` : ''}</td>
+      <td class="n">${kgTxt(t.bruto)}</td><td class="n">${kgTxt(t.tara)}</td><td class="n"><b>${kgTxt(t.neto)}</b></td>
+      <td><span class="tag" style="--c:var(${col})">${esc(et)}</span>${t.observaciones ? `<span class="m" title="${esc(t.observaciones)}">${esc(t.observaciones.slice(0, 40))}${t.observaciones.length > 40 ? '…' : ''}</span>` : ''}</td>
+      <td>${urlOk(t.foto) ? `<a href="${esc(urlOk(t.foto))}" target="_blank" rel="noopener">Ver foto</a>` : ''}</td></tr>`;
+  }).join('') || '<tr><td colspan="11" class="m" style="padding:16px">No hay tickets con estos filtros.</td></tr>';
+  $('#tkBody').querySelectorAll('[data-ir]').forEach(b => b.onclick = () => {
+    S.sel = b.dataset.ir; pintarLista(); cargarDetalle(S.sel);
+    $('#tickets').hidden = true; $('#btnTickets').setAttribute('aria-expanded', 'false');
+    $('#detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
+// CSV con BOM para que Excel respete acentos; separador coma
+function descargarTicketsCsv(){
+  const cols = [['recibido','Recibido'],['oca','OCa'],['etapa','Etapa'],['tipo','Tipo'],['transportista','Transportista'],['placas','Placas'],['conductor','Conductor'],
+    ['destino','Destino'],['producto','Producto'],['bascula','Bascula'],['folioTicket','FolioTicket'],['pesaje','FechaPesaje'],
+    ['bruto','BrutoKg'],['tara','TaraKg'],['neto','NetoKg'],['estatus','Estatus'],['observaciones','Observaciones'],['foto','LinkFoto'],['id','ID']];
+  const c = v => { v = String(v == null ? '' : v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const txt = [cols.map(x => x[1]).join(',')].concat(ticketsFiltrados().map(t => cols.map(x => c(t[x[0]])).join(','))).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + txt], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'tickets-' + new Date().toISOString().slice(0, 10) + '.csv';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
 /* ---------- Accesos de clientes (solo CSA): alta, clave nueva, activar/desactivar sin abrir la hoja ---------- */
