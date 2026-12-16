@@ -120,6 +120,9 @@ a{color:var(--accent)}
 .lnk{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;font-size:12.5px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .filtro{margin:8px 0}
+#filtroLog{margin-bottom:0}
+#filtroLog .chip b{font-family:var(--mono);font-weight:500;margin-right:4px}
+#filtroLog .chip small{opacity:.75;margin-left:4px}
 .chip[aria-pressed="true"]{background:var(--accent);color:var(--surface)}
 .datos small{display:block;font-size:12px;color:var(--muted)}
 .chip{cursor:pointer;border:1px solid var(--accent);background:transparent;color:var(--accent);border-radius:99px;padding:6px 12px;font:inherit;font-size:13px}
@@ -167,6 +170,7 @@ a{color:var(--accent)}
   <div class="grid">
     <section class="panel list" aria-label="Órdenes de carga">
       <input id="q" type="search" placeholder="Buscar orden de carga, producto, placas o remisión">
+      <div class="chips filtro" id="filtroLog" role="group" aria-label="Filtrar por persona de logística" hidden></div>
       <div class="chips filtro" id="filtro" role="group" aria-label="Filtrar por etapa"><button type="button" class="chip" data-f="todas" aria-pressed="true">Todas</button><button type="button" class="chip" data-f="activas" aria-pressed="false">Activas</button><button type="button" class="chip" data-f="Entregada" aria-pressed="false">Entregadas</button><button type="button" class="chip" data-f="Cancelada" aria-pressed="false">Canceladas</button></div>
       <div id="ocs"></div>
     </section>
@@ -249,7 +253,26 @@ document.querySelectorAll('#filtro [data-f]').forEach(b => b.onclick = () => {
   document.querySelectorAll('#filtro [data-f]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
   pintarLista();
 });
-const pasaFiltro = o => filtroEtapa === 'todas' ? true : filtroEtapa === 'activas' ? !['Entregada', 'Cancelada'].includes(o.etapa) : o.etapa === filtroEtapa;
+const pasaEtapa = o => filtroEtapa === 'todas' ? true : filtroEtapa === 'activas' ? !['Entregada', 'Cancelada'].includes(o.etapa) : o.etapa === filtroEtapa;
+const pasaFiltro = o => pasaEtapa(o) && pasaLog(o);
+
+/* Segmentador por persona de logística (solo CSA): el sufijo del folio dice quién la hizo ("CSA 5434 WH" = Wendy) */
+const LOGISTICA = [['WH', 'Wendy'], ['SE', 'Susana'], ['GS', 'Geovanna'], ['OM', 'Osiris']];
+const sufijo = o => (String(o.folio || '').trim().split(/\s+/).pop() || '').toUpperCase();
+let filtroLog = leer('rastreo_log') || 'todas';
+const pasaLog = o => S.rol !== 'csa' || filtroLog === 'todas' || sufijo(o) === filtroLog;
+function pintarFiltroLog(){
+  const caja = $('#filtroLog');
+  caja.hidden = S.rol !== 'csa';
+  if (caja.hidden) return;
+  // Los números cuentan con el filtro de etapa y la búsqueda ya aplicados
+  const q = $('#q').value.trim().toLowerCase();
+  const base = S.ordenes.filter(pasaEtapa).filter(o => !q || [o.folio,o.productos,o.placas,o.remision,o.destino].join(' ').toLowerCase().includes(q));
+  const n = k => base.filter(o => sufijo(o) === k).length;
+  caja.innerHTML = `<button type="button" class="chip" data-l="todas" aria-pressed="${filtroLog === 'todas'}">Todas<small>${base.length}</small></button>` +
+    LOGISTICA.map(([k, nombre]) => `<button type="button" class="chip" data-l="${k}" aria-pressed="${filtroLog === k}" title="Órdenes de carga de ${nombre}"><b>${k}</b>${nombre}<small>${n(k)}</small></button>`).join('');
+  caja.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { filtroLog = b.dataset.l; guardar('rastreo_log', filtroLog); pintarLista(); });
+}
 
 function mostrarApp(){
   $('#login').hidden = true; $('#app').hidden = false;
@@ -283,6 +306,7 @@ async function cargarLista(forzar){
   } catch (e) { if (e.message !== 'sesion') $('#actualizado').textContent = 'Sin conexión. Se reintentará en 2 minutos.'; }
 }
 function pintarLista(){
+  pintarFiltroLog();
   const q = $('#q').value.trim().toLowerCase();
   const filas = S.ordenes.filter(pasaFiltro).filter(o => !q || [o.folio,o.productos,o.placas,o.remision,o.destino].join(' ').toLowerCase().includes(q));
   $('#ocs').innerHTML = filas.map(o => { const [t,c] = resumen(o); return `<button class="oc" type="button" aria-current="${o.clave===S.sel}" data-c="${esc(o.clave)}">
