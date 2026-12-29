@@ -120,7 +120,8 @@ a{color:var(--accent)}
 .lnk{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;font-size:12.5px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .filtro{margin:8px 0}
-#filtroLog{margin-bottom:0}
+#filtroLog,#filtroDoc{margin-bottom:0}
+#filtroDoc .chip small{opacity:.75;margin-left:4px}
 #filtroLog .chip b{font-family:var(--mono);font-weight:500;margin-right:4px}
 #filtroLog .chip small{opacity:.75;margin-left:4px}
 .chip[aria-pressed="true"]{background:var(--accent);color:var(--surface)}
@@ -189,6 +190,7 @@ a{color:var(--accent)}
   <div class="grid">
     <section class="panel list" aria-label="Órdenes de carga">
       <input id="q" type="search" placeholder="Buscar orden de carga, producto, placas o remisión">
+      <div class="chips filtro" id="filtroDoc" role="group" aria-label="Filtrar por documento"></div>
       <div class="chips filtro" id="filtroLog" role="group" aria-label="Filtrar por persona de logística" hidden></div>
       <div class="chips filtro" id="filtro" role="group" aria-label="Filtrar por etapa"><button type="button" class="chip" data-f="todas" aria-pressed="true">Todas</button><button type="button" class="chip" data-f="activas" aria-pressed="false">Activas</button><button type="button" class="chip" data-f="Entregada" aria-pressed="false">Entregadas</button><button type="button" class="chip" data-f="Cancelada" aria-pressed="false">Canceladas</button></div>
       <div id="ocs"></div>
@@ -274,7 +276,21 @@ document.querySelectorAll('#filtro [data-f]').forEach(b => b.onclick = () => {
   pintarLista();
 });
 const pasaEtapa = o => filtroEtapa === 'todas' ? true : filtroEtapa === 'activas' ? !['Entregada', 'Cancelada'].includes(o.etapa) : o.etapa === filtroEtapa;
-const pasaFiltro = o => pasaEtapa(o) && pasaLog(o);
+const pasaFiltro = o => pasaEtapa(o) && pasaDoc(o) && pasaLog(o);
+
+/* Botones Órdenes de carga / Remisiones: las remisiones sin OCa salen solas en la lista (las que ya tienen OCa van dentro de ella) */
+let filtroDoc = leer('rastreo_doc') || 'todos';
+const esRem = o => o.tipo === 'Remisión';
+const pasaDoc = o => filtroDoc === 'todos' || (filtroDoc === 'rem' ? esRem(o) : !esRem(o));
+function pintarFiltroDoc(){
+  const caja = $('#filtroDoc');
+  const q = $('#q').value.trim().toLowerCase();
+  const base = S.ordenes.filter(pasaEtapa).filter(pasaLog).filter(o => !q || [o.folio,o.productos,o.placas,o.remision,o.destino].join(' ').toLowerCase().includes(q));
+  const nRem = base.filter(esRem).length;
+  caja.innerHTML = [['todos', 'Todo', base.length], ['oca', 'Órdenes de carga', base.length - nRem], ['rem', 'Remisiones', nRem]]
+    .map(([k, t, n]) => `<button type="button" class="chip" data-d="${k}" aria-pressed="${filtroDoc === k}">${t}<small>${n}</small></button>`).join('');
+  caja.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { filtroDoc = b.dataset.d; guardar('rastreo_doc', filtroDoc); pintarLista(); });
+}
 
 /* Segmentador por persona de logística (solo CSA): el sufijo del folio dice quién la hizo ("CSA 5434 WH" = Wendy) */
 const LOGISTICA = [['WH', 'Wendy'], ['SE', 'Susana'], ['GS', 'Geovanna'], ['OM', 'Osiris']];
@@ -287,7 +303,7 @@ function pintarFiltroLog(){
   if (caja.hidden) return;
   // Los números cuentan con el filtro de etapa y la búsqueda ya aplicados
   const q = $('#q').value.trim().toLowerCase();
-  const base = S.ordenes.filter(pasaEtapa).filter(o => !q || [o.folio,o.productos,o.placas,o.remision,o.destino].join(' ').toLowerCase().includes(q));
+  const base = S.ordenes.filter(pasaEtapa).filter(pasaDoc).filter(o => !q || [o.folio,o.productos,o.placas,o.remision,o.destino].join(' ').toLowerCase().includes(q));
   const n = k => base.filter(o => sufijo(o) === k).length;
   caja.innerHTML = `<button type="button" class="chip" data-l="todas" aria-pressed="${filtroLog === 'todas'}">Todas<small>${base.length}</small></button>` +
     LOGISTICA.map(([k, nombre]) => `<button type="button" class="chip" data-l="${k}" aria-pressed="${filtroLog === k}" title="Órdenes de carga de ${nombre}"><b>${k}</b>${nombre}<small>${n(k)}</small></button>`).join('');
@@ -327,11 +343,12 @@ async function cargarLista(forzar){
   } catch (e) { if (e.message !== 'sesion') $('#actualizado').textContent = 'Sin conexión. Se reintentará en 2 minutos.'; }
 }
 function pintarLista(){
+  pintarFiltroDoc();
   pintarFiltroLog();
   const q = $('#q').value.trim().toLowerCase();
   const filas = S.ordenes.filter(pasaFiltro).filter(o => !q || [o.folio,o.productos,o.placas,o.remision,o.destino].join(' ').toLowerCase().includes(q));
   $('#ocs').innerHTML = filas.map(o => { const [t,c] = resumen(o); return `<button class="oc" type="button" aria-current="${o.clave===S.sel}" data-c="${esc(o.clave)}">
-    <span class="num">${esc(o.folio)}</span><span class="pill" style="--c:var(${c})">${esc(t)}</span>
+    <span class="num">${o.tipo==='Remisión'?'<small>Remisión</small> ':''}${esc(o.folio)}</span><span class="pill" style="--c:var(${c})">${esc(t)}</span>
     <span class="meta">${esc(o.productos)}${S.rol==='csa'&&!S.cuenta?' · '+esc(o.cuenta||'Sin cliente'):''}${o.portal==='No'?' · <b>Cliente no la ve</b>':''}${S.rol==='transportista'?' · '+esc(o.placas):''} · ${esc(fCorta(o.fecha))}${o.pendientes?` · <b style="color:var(--st-warn)">${o.pendientes} por revisar</b>`:''}</span></button>`; }).join('')
     || '<div class="vacio">Ninguna orden coincide.</div>';
   document.querySelectorAll('.oc').forEach(b => b.onclick = () => { S.sel = b.dataset.c; pintarLista(); cargarDetalle(S.sel); });
@@ -355,6 +372,12 @@ function encabezado(o){
   if (o.etapa === 'Cargada') return ['Cargada, por salir', '--st-tran'];
   return ['Programada' + (o.fecha ? ' para ' + fCorta(o.fecha) : ''), '--st-com'];
 }
+/* PDF de las remisiones que van dentro de esta OCa (eventos "Remisión ... emitida/actualizada"); una por folio, la más nueva */
+function remisionesPdf(ev){
+  const vistas = new Set();
+  return (ev || []).filter(e => e.tipo === 'Documento' && /^Remisión /.test(e.titulo) && urlOk(e.liga)).filter(e => {
+    const k = e.titulo.replace(/\s+(emitida|actualizada)$/, ''); if (vistas.has(k)) return false; vistas.add(k); return true; });
+}
 function pintarDetalle(o, ev){
   const [big, color] = encabezado(o);
   const i = Math.max(0, ETAPAS.indexOf(o.etapa));
@@ -369,7 +392,7 @@ function pintarDetalle(o, ev){
   $('#detail').innerHTML = `
   <section class="panel track">
     <div>
-      <div class="ocid">Orden de carga <span>${esc(o.folio)}</span> · ${esc(o.productos)}</div>
+      <div class="ocid">${o.tipo==='Remisión'?'Remisión':'Orden de carga'} <span>${esc(o.folio)}</span> · ${esc(o.productos)}</div>
       <p class="big" style="--c:var(${color})">${esc(big)}</p>
       <div class="bigsub">${sub}</div>
     </div>
@@ -386,7 +409,8 @@ function pintarDetalle(o, ev){
   ${S.rol === 'csa' && !['Entregada', 'Cancelada'].includes(o.etapa) ? tarjetaAviso(o) + tarjetaComentario(o) + tarjetaCerrar(o) : S.rol === 'csa' ? tarjetaComentario(o) : ''}
   <section class="panel card"><h3>Documentos</h3>
     <div class="docs">
-      ${urlOk(o.pdf) ? `<a class="doc" href="${esc(urlOk(o.pdf))}" target="_blank" rel="noopener"><span class="ic" style="--c:var(--st-doc)">PDF</span><span><div class="dn">Orden de carga</div><div class="dm">${esc(o.folio)}.pdf</div></span></a>` : '<span class="vacio">El PDF de la orden de carga aún no está disponible.</span>'}
+      ${urlOk(o.pdf) ? `<a class="doc" href="${esc(urlOk(o.pdf))}" target="_blank" rel="noopener"><span class="ic" style="--c:var(--st-doc)">PDF</span><span><div class="dn">${o.tipo==='Remisión'?'Remisión':'Orden de carga'}</div><div class="dm">${esc(o.folio)}.pdf</div></span></a>` : `<span class="vacio">El PDF de la ${o.tipo==='Remisión'?'remisión':'orden de carga'} aún no está disponible.</span>`}
+      ${o.tipo==='Remisión' ? '' : remisionesPdf(ev).map(e => `<a class="doc" href="${esc(urlOk(e.liga))}" target="_blank" rel="noopener"><span class="ic" style="--c:var(--st-doc)">PDF</span><span><div class="dn">Remisión</div><div class="dm">${esc(e.titulo.replace(/^Remisión\s+|\s+(emitida|actualizada)$/g,''))}.pdf</div></span></a>`).join('')}
       ${tickets.map(e => `<a class="doc" href="${esc(urlOk(e.foto))}" target="_blank" rel="noopener"><span class="ic" style="--c:var(--st-ok)">FOTO</span><span><div class="dn">${esc(e.titulo)}</div><div class="dm">${esc((e.detalle.match(/Neto [^·]+/)||[''])[0])}</div></span></a>`).join('')}
     </div>
   </section>
