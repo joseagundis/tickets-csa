@@ -294,7 +294,13 @@ function pintarFiltroDoc(){
 
 /* Segmentador por persona de logística (solo CSA): el sufijo del folio dice quién la hizo ("CSA 5434 WH" = Wendy) */
 const LOGISTICA = [['WH', 'Wendy'], ['SE', 'Susana'], ['GS', 'Geovanna'], ['OM', 'Osiris']];
-const sufijo = o => (String(o.folio || '').trim().split(/\s+/).pop() || '').toUpperCase();
+// Si el folio no trae sufijo (p. ej. remisiones "REM-1471"), se usa el nombre del usuario que la generó
+const sufijo = o => {
+  const s = (String(o.folio || '').trim().split(/\s+/).pop() || '').toUpperCase();
+  if (LOGISTICA.some(([k]) => k === s)) return s;
+  const u = String(o.usuario || '').toLowerCase(), m = LOGISTICA.find(([, n]) => u.includes(n.toLowerCase().slice(0, 5)));
+  return m ? m[0] : s;
+};
 let filtroLog = leer('rastreo_log') || 'todas';
 const pasaLog = o => S.rol !== 'csa' || filtroLog === 'todas' || sufijo(o) === filtroLog;
 function pintarFiltroLog(){
