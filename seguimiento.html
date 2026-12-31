@@ -112,6 +112,10 @@ a{color:var(--accent)}
 .chk input{width:auto}
 .camara{display:flex;align-items:center;justify-content:center;gap:8px;border:2px dashed var(--line);border-radius:10px;padding:18px;cursor:pointer;color:var(--accent);font-weight:600;text-align:center}
 .camara img{max-width:100%;max-height:260px;border-radius:8px}
+.camara.sobre{border-color:var(--accent);background:var(--bg)}
+.tk-vistas{display:flex;flex-wrap:wrap;gap:8px}
+.tk-vistas figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:2px}
+.tk-vistas img{width:96px;height:96px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 .nota{font-size:12.5px;color:var(--muted);margin:0}
 .nota-audio{display:block;width:100%;max-width:320px;height:36px;margin-top:6px}
 #cMsg,#fMsg{font-size:14px;font-weight:600;color:var(--fg)}
@@ -412,6 +416,7 @@ function pintarDetalle(o, ev){
   ${S.rol === 'csa' ? '<p class="aviso">Arriba ves el rastreo tal como lo ve el cliente. Los eventos marcados "Solo interno" no los ve.</p>' : ''}
   ${S.rol === 'transportista' ? tarjetaFoto(o) + tarjetaComentario(o) : ''}
   ${tarjetaCiclo(o, ev)}
+  ${S.rol === 'csa' ? tarjetaTicketChat(o) : ''}
   ${S.rol === 'csa' && !['Entregada', 'Cancelada'].includes(o.etapa) ? tarjetaAviso(o) + tarjetaComentario(o) + tarjetaCerrar(o) : S.rol === 'csa' ? tarjetaComentario(o) : ''}
   <section class="panel card"><h3>Documentos</h3>
     <div class="docs">
@@ -454,6 +459,81 @@ function tarjetaFoto(o){
     <button class="btn" id="fEnviar" type="button" disabled>Enviar foto</button>
     <p class="nota" id="fMsg" role="status"></p>
   </div></section>`;
+}
+/* Ticket que el operador mandó por WhatsApp: CSA lo sube aquí y queda ligado a este folio (TicketsChat.gs) */
+let tkChat = [];
+function tarjetaTicketChat(o){
+  const pre = o.etapa === 'Programada' ? 'carga' : 'descarga';
+  return `<section class="panel card"><h3>Ticket recibido por WhatsApp</h3>
+  <div class="form">
+    <p class="nota">Si el operador te mandó la foto del ticket por WhatsApp, súbela aquí: queda en la carpeta de ${esc(o.folio)} y la IA la lee igual que si la hubiera subido él.</p>
+    <div class="chips" role="radiogroup" aria-label="Tipo de ticket">
+      <button type="button" class="chip" data-tkt="carga" aria-pressed="${pre === 'carga'}">Ticket de carga</button>
+      <button type="button" class="chip" data-tkt="descarga" aria-pressed="${pre === 'descarga'}">Ticket de descarga</button>
+    </div>
+    <label class="camara" for="tkArchivo" id="tkZona"><span id="tkTxt">Elige las fotos, arrástralas aquí o pégalas con Ctrl+V</span></label>
+    <input id="tkArchivo" type="file" accept="image/*" multiple hidden>
+    <div class="tk-vistas" id="tkVistas"></div>
+    <label>Comentario (opcional)<textarea id="tkObs" maxlength="250" placeholder="Ej. lo mandó el operador a las 3 pm, ticket algo borroso"></textarea></label>
+    <button class="btn" id="tkEnviar" type="button" disabled>Subir ticket</button>
+    <p class="nota" id="tkMsg" role="status"></p>
+  </div></section>`;
+}
+function tkAgregar(files){
+  [...files].filter(f => /^image\//.test(f.type)).slice(0, 6 - tkChat.length).forEach(f => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 2000 / Math.max(img.width, img.height)); // el ticket debe leerse: se deja más grande que las fotos del viaje
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/jpeg', 0.85);
+      tkChat.push({ url, b64: url.split(',')[1] });
+      URL.revokeObjectURL(img.src); tkPintar();
+    };
+    img.onerror = () => { $('#tkMsg').textContent = 'No se pudo abrir una de las fotos.'; };
+    img.src = URL.createObjectURL(f);
+  });
+  if (tkChat.length >= 6) $('#tkMsg').textContent = 'Máximo 6 fotos por vez.';
+}
+function tkPintar(){
+  const v = $('#tkVistas'); if (!v) return;
+  v.innerHTML = tkChat.map((t, i) => `<figure><img src="${t.url}" alt="Ticket ${i + 1}"><button type="button" class="lnk" data-tkq="${i}">Quitar</button></figure>`).join('');
+  v.querySelectorAll('[data-tkq]').forEach(b => b.onclick = () => { tkChat.splice(+b.dataset.tkq, 1); tkPintar(); });
+  $('#tkEnviar').disabled = !tkChat.length;
+  $('#tkEnviar').textContent = tkChat.length > 1 ? `Subir ${tkChat.length} fotos` : 'Subir ticket';
+}
+function conectarTicketChat(o){
+  const z = $('#tkZona'); if (!z) return;
+  tkChat = [];
+  document.querySelectorAll('[data-tkt]').forEach(b => b.onclick = () =>
+    document.querySelectorAll('[data-tkt]').forEach(x => x.setAttribute('aria-pressed', String(x === b))));
+  $('#tkArchivo').onchange = ev => { tkAgregar(ev.target.files); ev.target.value = ''; };
+  z.ondragover = ev => { ev.preventDefault(); z.classList.add('sobre'); };
+  z.ondragleave = () => z.classList.remove('sobre');
+  z.ondrop = ev => { ev.preventDefault(); z.classList.remove('sobre'); tkAgregar(ev.dataTransfer.files); };
+  document.onpaste = ev => { // copiar la imagen en WhatsApp Web / escritorio y pegarla aquí
+    if (!$('#tkZona') || !ev.clipboardData) return;
+    const f = [...ev.clipboardData.items].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
+    if (f.length) { ev.preventDefault(); tkAgregar(f); }
+  };
+  $('#tkEnviar').onclick = async () => {
+    const b = $('#tkEnviar'), sel = document.querySelector('[data-tkt][aria-pressed="true"]');
+    if (!sel) { $('#tkMsg').textContent = 'Elige si es ticket de carga o de descarga.'; return; }
+    b.disabled = true;
+    let ok = 0, err = '';
+    for (let i = 0; i < tkChat.length; i++) {
+      $('#tkMsg').textContent = `Subiendo ${i + 1} de ${tkChat.length}…`;
+      try {
+        const j = await api({ accion:'subirTicketChat', sesion:S.sesion, clave:o.clave, tipo:sel.dataset.tkt, obs:$('#tkObs').value, imagen:tkChat[i].b64 });
+        if (j.ok) ok++; else { err = j.mensaje || j.error || 'No se pudo subir.'; break; }
+      } catch (e) { err = 'Sin conexión. Intenta de nuevo.'; break; }
+    }
+    tkChat.splice(0, ok); tkPintar();
+    $('#tkMsg').textContent = err ? (ok ? `Se subieron ${ok}. ` : '') + err
+      : (ok > 1 ? `${ok} fotos guardadas` : 'Ticket guardado') + ` en ${o.folio}. La IA lo lee en menos de 10 minutos y aparece en la historia.`;
+    if (!err) $('#tkObs').value = '';
+    b.disabled = !tkChat.length;
+  };
 }
 function tarjetaComentario(o){
   const csa = S.rol === 'csa';
@@ -565,6 +645,7 @@ function sellar(c, texto){
   x.fillStyle = '#fff'; x.font = `${h}px sans-serif`; x.fillText(texto, h * .5, c.height - h * .5);
 }
 function conectarAcciones(o){
+  conectarTicketChat(o);
   document.querySelectorAll('[data-vis]').forEach(b => b.onclick = async () => {
     b.disabled = true;
     const j = await api({ accion:'visibilidadEvento', sesion:S.sesion, id:b.dataset.vis, visible:b.dataset.v === '1' }).catch(() => ({}));
