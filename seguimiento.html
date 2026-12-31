@@ -471,29 +471,67 @@ function tarjetaTicketChat(o){
       <button type="button" class="chip" data-tkt="carga" aria-pressed="${pre === 'carga'}">Ticket de carga</button>
       <button type="button" class="chip" data-tkt="descarga" aria-pressed="${pre === 'descarga'}">Ticket de descarga</button>
     </div>
-    <label class="camara" for="tkArchivo" id="tkZona"><span id="tkTxt">Elige las fotos, arrástralas aquí o pégalas con Ctrl+V</span></label>
-    <input id="tkArchivo" type="file" accept="image/*" multiple hidden>
+    <label class="camara" for="tkArchivo" id="tkZona"><span id="tkTxt">Elige las fotos o el PDF, arrástralos aquí o pégalos con Ctrl+V</span></label>
+    <input id="tkArchivo" type="file" accept="image/*,application/pdf,.pdf" multiple hidden>
     <div class="tk-vistas" id="tkVistas"></div>
     <label>Comentario (opcional)<textarea id="tkObs" maxlength="250" placeholder="Ej. lo mandó el operador a las 3 pm, ticket algo borroso"></textarea></label>
     <button class="btn" id="tkEnviar" type="button" disabled>Subir ticket</button>
     <p class="nota" id="tkMsg" role="status"></p>
   </div></section>`;
 }
-function tkAgregar(files){
-  [...files].filter(f => /^image\//.test(f.type)).slice(0, 6 - tkChat.length).forEach(f => {
+// Fotos (jpg, png…) y PDF: cada página del PDF se vuelve una imagen JPEG, así la IA y el portal lo tratan como foto
+const TK_MAX = 6, TK_PDF_PAGS = 3;
+const esPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
+function tkLienzo(fuente, w, h){
+  const k = Math.min(1, 2000 / Math.max(w, h)); // el ticket debe leerse: se deja más grande que las fotos del viaje
+  const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); // PDF con fondo transparente
+  x.drawImage(fuente, 0, 0, c.width, c.height);
+  const url = c.toDataURL('image/jpeg', 0.85);
+  tkChat.push({ url, b64: url.split(',')[1] });
+}
+let pdfjsLib = null;
+async function cargarPdfJs(){ // se descarga solo la primera vez que alguien elige un PDF
+  if (!pdfjsLib) {
+    const base = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/';
+    pdfjsLib = await import(base + 'pdf.min.mjs');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.mjs';
+  }
+  return pdfjsLib;
+}
+async function tkPdf(f){
+  const lib = await cargarPdfJs();
+  const doc = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+  const n = Math.min(doc.numPages, TK_PDF_PAGS, TK_MAX - tkChat.length);
+  for (let p = 1; p <= n; p++) {
+    const pag = await doc.getPage(p), v1 = pag.getViewport({ scale: 1 });
+    const v = pag.getViewport({ scale: 2000 / Math.max(v1.width, v1.height) });
+    const c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    await pag.render({ canvasContext: x, viewport: v }).promise;
+    tkLienzo(c, c.width, c.height);
+  }
+  if (doc.numPages > n) $('#tkMsg').textContent = `El PDF trae ${doc.numPages} páginas: se tomaron ${n}. Quita las que no sean ticket.`;
+}
+function tkImagen(f){
+  return new Promise(res => {
     const img = new Image();
-    img.onload = () => {
-      const k = Math.min(1, 2000 / Math.max(img.width, img.height)); // el ticket debe leerse: se deja más grande que las fotos del viaje
-      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      const url = c.toDataURL('image/jpeg', 0.85);
-      tkChat.push({ url, b64: url.split(',')[1] });
-      URL.revokeObjectURL(img.src); tkPintar();
-    };
-    img.onerror = () => { $('#tkMsg').textContent = 'No se pudo abrir una de las fotos.'; };
+    img.onload = () => { tkLienzo(img, img.width, img.height); URL.revokeObjectURL(img.src); res(); };
+    img.onerror = () => { $('#tkMsg').textContent = 'No se pudo abrir una de las fotos.'; res(); };
     img.src = URL.createObjectURL(f);
   });
-  if (tkChat.length >= 6) $('#tkMsg').textContent = 'Máximo 6 fotos por vez.';
+}
+async function tkAgregar(files){
+  const lista = [...files].filter(f => /^image\//.test(f.type) || esPdf(f));
+  if (!lista.length) { if (files.length) $('#tkMsg').textContent = 'Solo se aceptan fotos o PDF.'; return; }
+  $('#tkMsg').textContent = 'Preparando…';
+  for (const f of lista) {
+    if (tkChat.length >= TK_MAX) { $('#tkMsg').textContent = `Máximo ${TK_MAX} fotos por vez.`; break; }
+    try { if (esPdf(f)) await tkPdf(f); else await tkImagen(f); }
+    catch (e) { $('#tkMsg').textContent = esPdf(f) ? 'No se pudo abrir el PDF (¿tiene contraseña o está dañado?).' : 'No se pudo abrir una de las fotos.'; }
+    tkPintar();
+  }
+  if ($('#tkMsg').textContent === 'Preparando…') $('#tkMsg').textContent = '';
 }
 function tkPintar(){
   const v = $('#tkVistas'); if (!v) return;
